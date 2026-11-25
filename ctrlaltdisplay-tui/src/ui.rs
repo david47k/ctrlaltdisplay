@@ -26,6 +26,10 @@ pub enum MouseAction {
     Refresh,
     Revert,
     Quit,
+    ScrollMonitorUp,
+    ScrollMonitorDown,
+    ScrollSettingUp,
+    ScrollSettingDown,
 }
 
 fn rect_contains(rect: Rect, x: u16, y: u16) -> bool {
@@ -36,25 +40,23 @@ fn rect_contains(rect: Rect, x: u16, y: u16) -> bool {
 }
 
 pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseAction {
-    if !matches!(
-        mouse.kind,
-        MouseEventKind::Down(_) | MouseEventKind::Drag(_)
-    ) {
-        return MouseAction::None;
-    }
-    if area.width < 66 || area.height < 21 {
+    if area.width < 66 || area.height < 22 {
         return MouseAction::None;
     }
 
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(20)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(20),
+            Constraint::Length(1),
+        ])
         .split(area);
-    if rect_contains(rows[0], mouse.column, mouse.row) {
-        let busy_tag = if app.busy { " [Working...]" } else { "" };
+    if rect_contains(rows[2], mouse.column, mouse.row) {
+        if !matches!(mouse.kind, MouseEventKind::Down(_)) {
+            return MouseAction::None;
+        }
         let mut x = rows[0].x;
-        x += " CtrlAltDisplay ".len() as u16;
-        x += format!(" Build: {BUILD_DATE}{busy_tag}  ").len() as u16;
         let refresh_end = x + "[R] Refresh ".len() as u16;
         if mouse.column >= x && mouse.column < refresh_end {
             return MouseAction::Refresh;
@@ -81,6 +83,63 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
         ])
         .split(rows[1]);
 
+    if matches!(mouse.kind, MouseEventKind::ScrollUp) {
+        if rect_contains(cols[0], mouse.column, mouse.row) {
+            return MouseAction::ScrollMonitorUp;
+        }
+        if rect_contains(cols[1], mouse.column, mouse.row) {
+            let inner = Rect {
+                x: cols[1].x + 1,
+                y: cols[1].y + 1,
+                width: cols[1].width.saturating_sub(2),
+                height: cols[1].height.saturating_sub(2),
+            };
+            if rect_contains(inner, mouse.column, mouse.row) {
+                let index = (mouse.row - inner.y) as usize;
+                if index < app.controls.len() {
+                    return MouseAction::SelectControl(index);
+                }
+            }
+            return MouseAction::Focus(FocusPane::ControlList);
+        }
+        if rect_contains(cols[2], mouse.column, mouse.row) {
+            return MouseAction::ScrollSettingUp;
+        }
+        return MouseAction::None;
+    }
+
+    if matches!(mouse.kind, MouseEventKind::ScrollDown) {
+        if rect_contains(cols[0], mouse.column, mouse.row) {
+            return MouseAction::ScrollMonitorDown;
+        }
+        if rect_contains(cols[1], mouse.column, mouse.row) {
+            let inner = Rect {
+                x: cols[1].x + 1,
+                y: cols[1].y + 1,
+                width: cols[1].width.saturating_sub(2),
+                height: cols[1].height.saturating_sub(2),
+            };
+            if rect_contains(inner, mouse.column, mouse.row) {
+                let index = (mouse.row - inner.y) as usize;
+                if index < app.controls.len() {
+                    return MouseAction::SelectControl(index);
+                }
+            }
+            return MouseAction::Focus(FocusPane::ControlList);
+        }
+        if rect_contains(cols[2], mouse.column, mouse.row) {
+            return MouseAction::ScrollSettingDown;
+        }
+        return MouseAction::None;
+    }
+
+    if !matches!(
+        mouse.kind,
+        MouseEventKind::Down(_) | MouseEventKind::Drag(_)
+    ) {
+        return MouseAction::None;
+    }
+
     if rect_contains(cols[0], mouse.column, mouse.row) {
         let inner = Rect {
             x: cols[0].x + 1,
@@ -88,7 +147,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             width: cols[0].width.saturating_sub(2),
             height: cols[0].height.saturating_sub(2),
         };
-        if rect_contains(inner, mouse.column, mouse.row) {
+        if matches!(mouse.kind, MouseEventKind::Down(_))
+            && rect_contains(inner, mouse.column, mouse.row)
+        {
             let index = ((mouse.row - inner.y) / 2) as usize;
             if index < app.monitors.len() {
                 return MouseAction::SelectMonitor(index);
@@ -104,7 +165,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             width: cols[1].width.saturating_sub(2),
             height: cols[1].height.saturating_sub(2),
         };
-        if rect_contains(inner, mouse.column, mouse.row) {
+        if matches!(mouse.kind, MouseEventKind::Down(_))
+            && rect_contains(inner, mouse.column, mouse.row)
+        {
             let index = (mouse.row - inner.y) as usize;
             if index < app.controls.len() {
                 return MouseAction::SelectControl(index);
@@ -170,7 +233,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                         width: setting_rows[1].width.saturating_sub(2),
                         height: setting_rows[1].height.saturating_sub(2),
                     };
-                    if rect_contains(radio_inner, mouse.column, mouse.row) {
+                    if matches!(mouse.kind, MouseEventKind::Down(_))
+                        && rect_contains(radio_inner, mouse.column, mouse.row)
+                    {
                         let index = (mouse.row - radio_inner.y) as usize;
                         if index < radio.radio_control_options.len() {
                             return MouseAction::SelectRadio(index);
@@ -188,9 +253,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
 
 pub fn render(frame: &mut Frame, app: &AppState) {
     let area = frame.area();
-    if area.width < 66 || area.height < 21 {
+    if area.width < 66 || area.height < 22 {
         let msg = Paragraph::new(format!(
-            "Terminal too small ({}x{}). Minimum required: 66x21.",
+            "Terminal too small ({}x{}). Minimum required: 66x22.",
             area.width, area.height
         ))
         .alignment(Alignment::Center)
@@ -203,13 +268,18 @@ pub fn render(frame: &mut Frame, app: &AppState) {
         return;
     }
 
-    // Two-row outer layout: Row 1 (1 row high), Row 2 (minimum 20 rows)
+    // Three-row outer layout: header, content, footer
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Length(1), Constraint::Min(20)])
+        .constraints([
+            Constraint::Length(1),
+            Constraint::Min(20),
+            Constraint::Length(1),
+        ])
         .split(area);
 
     render_header(frame, rows[0], app);
+    render_footer(frame, rows[2], app);
 
     // Row 2: 3 columns, each minimum 22 characters wide
     let cols = Layout::default()
@@ -228,14 +298,6 @@ pub fn render(frame: &mut Frame, app: &AppState) {
 
 fn render_header(frame: &mut Frame, area: Rect, app: &AppState) {
     let busy_tag = if app.busy { " [Working...]" } else { "" };
-    let revert_style = if app.can_revert() {
-        Style::default()
-            .fg(Color::Yellow)
-            .bg(Color::DarkGray)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::Gray).bg(Color::DarkGray)
-    };
     let line = Line::from(vec![
         Span::styled(
             " CtrlAltDisplay ",
@@ -249,17 +311,32 @@ fn render_header(frame: &mut Frame, area: Rect, app: &AppState) {
             Style::default().fg(Color::White).bg(Color::DarkGray),
         ),
         Span::styled(
-            " [R] Refresh ",
-            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
-        ),
-        Span::styled(" [V] Revert ", revert_style),
-        Span::styled(
-            " [Q] Exit ",
-            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
-        ),
-        Span::styled(
             format!(" | {}", app.status_msg),
             Style::default().fg(Color::Gray).bg(Color::DarkGray),
+        ),
+    ]);
+    let bar = Paragraph::new(line).style(Style::default().bg(Color::DarkGray));
+    frame.render_widget(bar, area);
+}
+
+fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
+    let revert_style = if app.can_revert() {
+        Style::default()
+            .fg(Color::Yellow)
+            .bg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Gray).bg(Color::DarkGray)
+    };
+    let line = Line::from(vec![
+        Span::styled(
+            "[R] Refresh ",
+            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
+        ),
+        Span::styled("[V] Revert ", revert_style),
+        Span::styled(
+            "[Q] Exit ",
+            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
         ),
     ]);
     let bar = Paragraph::new(line).style(Style::default().bg(Color::DarkGray));
@@ -565,6 +642,93 @@ fn vertical_bar_lines(ratio: f64, width: usize, height: usize) -> Vec<Line<'stat
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossterm::event::{KeyModifiers, MouseButton};
+
+    fn bottom_mouse(column: u16) -> MouseEvent {
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column,
+            row: 21,
+            modifiers: KeyModifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn footer_buttons_map_to_mouse_actions() {
+        let app = AppState::new();
+        let area = Rect::new(0, 0, 66, 22);
+
+        assert_eq!(
+            mouse_action(area, &app, bottom_mouse(2)),
+            MouseAction::Refresh
+        );
+        assert_eq!(
+            mouse_action(area, &app, bottom_mouse(14)),
+            MouseAction::Revert
+        );
+        assert_eq!(
+            mouse_action(area, &app, bottom_mouse(26)),
+            MouseAction::Quit
+        );
+    }
+
+    #[test]
+    fn mouse_move_does_not_select_control() {
+        let mut app = AppState::new();
+        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+            name: "Brightness".into(),
+            desc: "Luminance".into(),
+            id: 0x10,
+            old_val: 50,
+            val: 50,
+            modified: false,
+            control: None,
+        });
+        let area = Rect::new(0, 0, 66, 22);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: 24,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+
+        assert_eq!(mouse_action(area, &app, mouse), MouseAction::None);
+    }
+
+    #[test]
+    fn mouse_wheel_selects_control_under_pointer() {
+        let mut app = AppState::new();
+        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+            name: "Brightness".into(),
+            desc: "Luminance".into(),
+            id: 0x10,
+            old_val: 50,
+            val: 50,
+            modified: false,
+            control: None,
+        });
+        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+            name: "Contrast".into(),
+            desc: "Contrast level".into(),
+            id: 0x12,
+            old_val: 50,
+            val: 50,
+            modified: false,
+            control: None,
+        });
+        let area = Rect::new(0, 0, 66, 22);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 24,
+            row: 3,
+            modifiers: KeyModifiers::NONE,
+        };
+
+        assert_eq!(
+            mouse_action(area, &app, mouse),
+            MouseAction::SelectControl(1)
+        );
+    }
 
     #[test]
     fn vertical_bar_fills_from_bottom_to_top() {

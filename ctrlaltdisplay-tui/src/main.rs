@@ -278,69 +278,64 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<
                                 }
                             }
                             ui::MouseAction::Quit => app.should_quit = true,
+                            _ => {}
                         }
                     } else {
-                        match mouse.kind {
-                            MouseEventKind::ScrollUp => match app.focus {
-                                FocusPane::ControlSetting => {
-                                    if let Some(ctrl) = app.current_control() {
-                                        match &ctrl.control {
-                                            Some(MonitorControlType::Radio(_)) => {
-                                                app.move_radio_up()
-                                            }
-                                            Some(MonitorControlType::Bar(_)) => app.adjust_bar(1),
-                                            None => {}
-                                        }
+                        let size = terminal.size()?;
+                        let area = Rect::new(0, 0, size.width, size.height);
+                        match ui::mouse_action(area, &app, mouse) {
+                            ui::MouseAction::SelectControl(index) => {
+                                if index < app.controls.len() {
+                                    app.selected_control = index;
+                                    app.sync_radio_cursor();
+                                    app.focus = FocusPane::ControlList;
+                                }
+                            }
+                            ui::MouseAction::ScrollMonitorUp => {
+                                if app.selected_monitor > 0 {
+                                    app.selected_monitor -= 1;
+                                    app.controls.clear();
+                                    app.selected_control = 0;
+                                    app.focus = FocusPane::MonitorList;
+                                    if let Some(m) = app.current_monitor().cloned() {
+                                        app.busy = true;
+                                        let _ = worker.tx.send(WorkerCommand::LoadControls(m));
                                     }
                                 }
-                                FocusPane::MonitorList => {
-                                    if app.selected_monitor > 0 {
-                                        app.selected_monitor -= 1;
-                                        app.controls.clear();
-                                        app.selected_control = 0;
-                                        if let Some(m) = app.current_monitor().cloned() {
-                                            app.busy = true;
-                                            let _ = worker.tx.send(WorkerCommand::LoadControls(m));
-                                        }
+                            }
+                            ui::MouseAction::ScrollMonitorDown => {
+                                if app.selected_monitor + 1 < app.monitors.len() {
+                                    app.selected_monitor += 1;
+                                    app.controls.clear();
+                                    app.selected_control = 0;
+                                    app.focus = FocusPane::MonitorList;
+                                    if let Some(m) = app.current_monitor().cloned() {
+                                        app.busy = true;
+                                        let _ = worker.tx.send(WorkerCommand::LoadControls(m));
                                     }
                                 }
-                                FocusPane::ControlList => {
-                                    if app.selected_control > 0 {
-                                        app.selected_control -= 1;
-                                        app.sync_radio_cursor();
+                            }
+                            ui::MouseAction::ScrollSettingUp => {
+                                app.focus = FocusPane::ControlSetting;
+                                if let Some(ctrl) = app.current_control() {
+                                    match &ctrl.control {
+                                        Some(MonitorControlType::Radio(_)) => app.move_radio_up(),
+                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(1),
+                                        None => {}
                                     }
                                 }
-                            },
-                            MouseEventKind::ScrollDown => match app.focus {
-                                FocusPane::ControlSetting => {
-                                    if let Some(ctrl) = app.current_control() {
-                                        match &ctrl.control {
-                                            Some(MonitorControlType::Radio(_)) => {
-                                                app.move_radio_down()
-                                            }
-                                            Some(MonitorControlType::Bar(_)) => app.adjust_bar(-1),
-                                            None => {}
-                                        }
+                            }
+                            ui::MouseAction::ScrollSettingDown => {
+                                app.focus = FocusPane::ControlSetting;
+                                if let Some(ctrl) = app.current_control() {
+                                    match &ctrl.control {
+                                        Some(MonitorControlType::Radio(_)) => app.move_radio_down(),
+                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(-1),
+                                        None => {}
                                     }
                                 }
-                                FocusPane::MonitorList => {
-                                    if app.selected_monitor + 1 < app.monitors.len() {
-                                        app.selected_monitor += 1;
-                                        app.controls.clear();
-                                        app.selected_control = 0;
-                                        if let Some(m) = app.current_monitor().cloned() {
-                                            app.busy = true;
-                                            let _ = worker.tx.send(WorkerCommand::LoadControls(m));
-                                        }
-                                    }
-                                }
-                                FocusPane::ControlList => {
-                                    if app.selected_control + 1 < app.controls.len() {
-                                        app.selected_control += 1;
-                                        app.sync_radio_cursor();
-                                    }
-                                }
-                            },
+                            }
+                            ui::MouseAction::Focus(focus) => app.focus = focus,
                             _ => {}
                         }
                     }

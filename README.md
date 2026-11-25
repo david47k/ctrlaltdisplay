@@ -39,7 +39,7 @@ cargo run -p ctrlaltdisplay-tui --release
 - Click a monitor or control to select it.
 - Click a pane border or content area to move focus.
 - Click radio options, the bar, or its drag target to change a setting.
-- Click `Refresh`, `Revert`, or `Exit` in the header.
+- Click `Refresh`, `Revert`, or `Exit` in the footer.
 - Click `Reset` or `Apply` in the control setting pane.
 - Scroll up or down over a list or setting to navigate or adjust its value.
 
