@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use ctrlaltdisplay_core::{
     get_monitor_controls, get_monitor_list, refresh_monitor_control, set_monitor_control, Monitor,
-    MonitorControl, CTRL_ID_RESOLUTION,
+    MonitorControl, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
 };
 
 pub enum WorkerCommand {
@@ -100,24 +100,40 @@ pub fn spawn_worker() -> WorkerHandle {
                     match set_monitor_control(&monitor, &control, val) {
                         Ok(()) => {
                             thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
-                            match refresh_monitor_control(&monitor, &control) {
-                                Ok(refreshed) => {
-                                    let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                        monitor_id,
-                                        control_id,
-                                        applied_val: refreshed.val,
-                                    });
+                            if control_id == CTRL_ID_RESTORE_DEFAULTS {
+                                match get_monitor_controls(&monitor) {
+                                    Ok(controls) => {
+                                        let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
+                                            monitor_id,
+                                            controls,
+                                        });
+                                    }
+                                    Err(e) => {
+                                        let _ = evt_tx.send(WorkerEvent::Error(format!(
+                                            "Restore Defaults was applied but controls could not be refreshed: {e}"
+                                        )));
+                                    }
                                 }
-                                Err(e) => {
-                                    let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                        monitor_id,
-                                        control_id,
-                                        applied_val: val,
-                                    });
-                                    let _ = evt_tx.send(WorkerEvent::Error(format!(
-                                        "{} was applied but could not be refreshed: {e}",
-                                        control.name
-                                    )));
+                            } else {
+                                match refresh_monitor_control(&monitor, &control) {
+                                    Ok(refreshed) => {
+                                        let _ = evt_tx.send(WorkerEvent::ControlApplied {
+                                            monitor_id,
+                                            control_id,
+                                            applied_val: refreshed.val,
+                                        });
+                                    }
+                                    Err(e) => {
+                                        let _ = evt_tx.send(WorkerEvent::ControlApplied {
+                                            monitor_id,
+                                            control_id,
+                                            applied_val: val,
+                                        });
+                                        let _ = evt_tx.send(WorkerEvent::Error(format!(
+                                            "{} was applied but could not be refreshed: {e}",
+                                            control.name
+                                        )));
+                                    }
                                 }
                             }
                         }
@@ -132,6 +148,7 @@ pub fn spawn_worker() -> WorkerHandle {
                     let mut refresh_controls = Vec::new();
                     let mut first_error = None;
                     let mut reload_controls = false;
+                    let mut restore_defaults_applied = false;
                     items.sort_by_key(|(control, _)| control.id != CTRL_ID_RESOLUTION);
                     for (control, val) in items {
                         let control_id = control.id;
@@ -139,6 +156,9 @@ pub fn spawn_worker() -> WorkerHandle {
                             Ok(()) => {
                                 if control_id == CTRL_ID_RESOLUTION {
                                     reload_controls = true;
+                                }
+                                if control_id == CTRL_ID_RESTORE_DEFAULTS {
+                                    restore_defaults_applied = true;
                                 }
                                 applied.push((control_id, val));
                                 refresh_controls.push(control);
@@ -152,7 +172,32 @@ pub fn spawn_worker() -> WorkerHandle {
                     }
                     if !refresh_controls.is_empty() {
                         thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+                        if restore_defaults_applied {
+                            match get_monitor_controls(&monitor) {
+                                Ok(controls) => {
+                                    let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
+                                        monitor_id,
+                                        controls,
+                                    });
+                                    if let Some(error) = first_error {
+                                        let _ = evt_tx.send(WorkerEvent::Error(format!(
+                                            "Apply error: {error}"
+                                        )));
+                                    }
+                                    continue;
+                                }
+                                Err(e) => {
+                                    append_error(
+                                        &mut first_error,
+                                        format!("Restore Defaults was applied but controls could not be refreshed: {e}"),
+                                    );
+                                }
+                            }
+                        }
                         for control in refresh_controls {
+                            if control.id == CTRL_ID_RESTORE_DEFAULTS {
+                                continue;
+                            }
                             match refresh_monitor_control(&monitor, &control) {
                                 Ok(refreshed) => {
                                     if let Some((_, applied_val)) =
