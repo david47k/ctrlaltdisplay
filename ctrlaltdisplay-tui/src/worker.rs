@@ -1,5 +1,6 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
+use std::time::Duration;
 
 use ctrlaltdisplay_core::{
     get_monitor_controls, get_monitor_list, refresh_monitor_control, set_monitor_control, Monitor,
@@ -98,11 +99,27 @@ pub fn spawn_worker() -> WorkerHandle {
                     let control_id = control.id;
                     match set_monitor_control(&monitor, &control, val) {
                         Ok(()) => {
-                            let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                monitor_id,
-                                control_id,
-                                applied_val: val,
-                            });
+                            thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+                            match refresh_monitor_control(&monitor, &control) {
+                                Ok(refreshed) => {
+                                    let _ = evt_tx.send(WorkerEvent::ControlApplied {
+                                        monitor_id,
+                                        control_id,
+                                        applied_val: refreshed.val,
+                                    });
+                                }
+                                Err(e) => {
+                                    let _ = evt_tx.send(WorkerEvent::ControlApplied {
+                                        monitor_id,
+                                        control_id,
+                                        applied_val: val,
+                                    });
+                                    let _ = evt_tx.send(WorkerEvent::Error(format!(
+                                        "{} was applied but could not be refreshed: {e}",
+                                        control.name
+                                    )));
+                                }
+                            }
                         }
                         Err(e) => {
                             let _ = evt_tx.send(WorkerEvent::Error(e.to_string()));
@@ -112,6 +129,7 @@ pub fn spawn_worker() -> WorkerHandle {
                 WorkerCommand::ApplyControls(monitor, mut items) => {
                     let monitor_id = monitor.id.clone();
                     let mut applied = Vec::new();
+                    let mut refresh_controls = Vec::new();
                     let mut first_error = None;
                     let mut reload_controls = false;
                     items.sort_by_key(|(control, _)| control.id != CTRL_ID_RESOLUTION);
@@ -123,10 +141,34 @@ pub fn spawn_worker() -> WorkerHandle {
                                     reload_controls = true;
                                 }
                                 applied.push((control_id, val));
+                                refresh_controls.push(control);
                             }
                             Err(e) => {
                                 if first_error.is_none() {
                                     first_error = Some(format!("{}: {e}", control.name));
+                                }
+                            }
+                        }
+                    }
+                    if !refresh_controls.is_empty() {
+                        thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+                        for control in refresh_controls {
+                            match refresh_monitor_control(&monitor, &control) {
+                                Ok(refreshed) => {
+                                    if let Some((_, applied_val)) =
+                                        applied.iter_mut().find(|(id, _)| *id == control.id)
+                                    {
+                                        *applied_val = refreshed.val;
+                                    }
+                                }
+                                Err(e) => {
+                                    append_error(
+                                        &mut first_error,
+                                        format!(
+                                            "{} was applied but could not be refreshed: {e}",
+                                            control.name
+                                        ),
+                                    );
                                 }
                             }
                         }
@@ -173,5 +215,14 @@ pub fn spawn_worker() -> WorkerHandle {
     WorkerHandle {
         tx: cmd_tx,
         rx: evt_rx,
+    }
+}
+
+fn append_error(error: &mut Option<String>, message: String) {
+    if let Some(existing) = error {
+        existing.push_str("; ");
+        existing.push_str(&message);
+    } else {
+        *error = Some(message);
     }
 }
