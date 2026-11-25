@@ -1,6 +1,10 @@
 # CtrlAltDisplay
 
-Windows 11 DDC/CI & DisplayConfig monitor control suite written in Rust.
+Windows 11 DDC/CI & DisplayConfig monitor control suite written in Rust. This is an AI//Slop application.
+
+## Why
+
+The controls on my Lenovo monitor are hidden where you cannot see them, so you don't know which button you are pressing. Windows has support for some features (such as resolution, refresh rate, brightness/contrast) but doesn't support other settings, such as color presets, and manufacturer-specific settings such as Response Time and Dynamic Contrast. Although there is a "Lenovo Accessories and Display Manager" that lets you access these settings from within Windows, it is a bloated app that has unneccessary AI and uses too many resources. So I used AI to develop this app to replace the bloated one.
 
 ## Workspace Layout
 
@@ -22,11 +26,11 @@ cargo run -p ctrlaltdisplay-tui --release
 
 - `Left` / `Right` or `Tab` / `Shift+Tab`: Move between Monitor Selection, Control Selection, and Control Setting columns
 - `Up` / `Down`: Select monitor, control, or radio option, or increase/decrease bar value
-- `-` / `+`: Decrease or increase bar value (hold `Shift` for ±10)
-- `Z`: Reset modified value back to `old_val`
+- `PgUp` / `PgDown`: Increase or decrease bar value by 10
+- `Z`: Reset modified value back to original setting
 - `Enter`: Select item and advance to next column (Columns 1–2), or apply modified value (Column 3)
 - `R`: Refresh monitor list and controls
-- `V`: Revert all monitor controls to their initial loaded values
+- `V`: Revert all monitor controls to their initial loaded values, (useful if your monitor becomes unusable!)
 - `Esc`: Move to previous column (Columns 2–3), or exit (Column 1)
 - `Q`: Exit
 

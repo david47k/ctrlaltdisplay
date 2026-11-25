@@ -188,22 +188,11 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<
                         },
                         KeyCode::Left if is_press => app.move_focus_left(),
                         KeyCode::Right if is_press => app.move_focus_right(),
-                        KeyCode::Char('-') if app.focus == FocusPane::ControlSetting => {
-                            app.adjust_bar(-step);
-                        }
-                        KeyCode::Char('+') if app.focus == FocusPane::ControlSetting => {
-                            app.adjust_bar(step);
-                        }
                         KeyCode::PageDown if app.focus == FocusPane::ControlSetting => {
                             app.adjust_bar(-10);
                         }
                         KeyCode::PageUp if app.focus == FocusPane::ControlSetting => {
                             app.adjust_bar(10);
-                        }
-                        KeyCode::Char(' ')
-                            if is_press && app.focus == FocusPane::ControlSetting =>
-                        {
-                            app.select_radio_at_cursor();
                         }
                         _ => {}
                     }
