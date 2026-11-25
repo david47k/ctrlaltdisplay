@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crossterm::event::{MouseEvent, MouseEventKind};
-use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_INFORMATION};
+use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_INFORMATION, CTRL_ID_RESTORE_DEFAULTS};
 
 use crate::app::{AppState, FocusPane};
 
@@ -625,7 +625,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     } else {
         Style::default().fg(Color::DarkGray)
     };
-    let apply_style = if ctrl.modified {
+    let apply_style = if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
         Style::default()
             .fg(Color::Green)
             .add_modifier(Modifier::BOLD)

@@ -1,9 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-/// Synthetic control IDs for OS-level (non-VCP) controls.
+/// Synthetic IDs for controls and actions without their own VCP feature code.
 pub const CTRL_ID_INFORMATION: u32 = 0x1000_0001;
 pub const CTRL_ID_RESOLUTION: u32 = 0x1000_0002;
 pub const CTRL_ID_REFRESH_RATE: u32 = 0x1000_0003;
+pub const CTRL_ID_RESTORE_DEFAULTS: u32 = 0x1000_0004;
+
+pub const VCP_RESTORE_FACTORY_DEFAULTS: u32 = 0x04;
+pub const VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST: u32 = 0x05;
+pub const VCP_RESTORE_FACTORY_GEOMETRY: u32 = 0x06;
+pub const VCP_RESTORE_FACTORY_COLOR: u32 = 0x08;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RadioControlOption {
@@ -68,6 +74,40 @@ impl MonitorControl {
                 .map(|opt| opt.name.as_str()),
             _ => None,
         }
+    }
+}
+
+pub fn restore_defaults_control() -> MonitorControl {
+    let options = [
+        (VCP_RESTORE_FACTORY_DEFAULTS, "Restore Factory Defaults"),
+        (
+            VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST,
+            "Restore Factory Luminance/Contrast",
+        ),
+        (
+            VCP_RESTORE_FACTORY_GEOMETRY,
+            "Restore Factory Geometry Defaults",
+        ),
+        (VCP_RESTORE_FACTORY_COLOR, "Restore Factory Color Defaults"),
+    ];
+    let default = VCP_RESTORE_FACTORY_DEFAULTS;
+
+    MonitorControl {
+        name: "Restore Defaults".into(),
+        desc: "Sends a write-only DDC/CI VCP restore command. This action cannot be undone.".into(),
+        id: CTRL_ID_RESTORE_DEFAULTS,
+        old_val: default,
+        val: default,
+        modified: false,
+        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            radio_control_options: options
+                .iter()
+                .map(|(id, name)| RadioControlOption {
+                    id: *id,
+                    name: (*name).into(),
+                })
+                .collect(),
+        })),
     }
 }
 

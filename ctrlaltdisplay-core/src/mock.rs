@@ -4,8 +4,9 @@ use std::sync::{Mutex, OnceLock};
 use crate::db::MonitorDatabase;
 use crate::error::MonitorError;
 use crate::types::{
-    Monitor, MonitorControl, MonitorControlRadio, MonitorControlType, RadioControlOption,
-    CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+    restore_defaults_control, Monitor, MonitorControl, MonitorControlRadio, MonitorControlType,
+    RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+    CTRL_ID_RESTORE_DEFAULTS,
 };
 
 static MOCK_STATE: OnceLock<Mutex<HashMap<(String, u32), u32>>> = OnceLock::new();
@@ -101,6 +102,7 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
             });
         }
     }
+    controls.push(restore_defaults_control());
 
     Ok(controls)
 }
@@ -124,6 +126,9 @@ pub fn apply_control(
     control: &MonitorControl,
     val: u32,
 ) -> Result<(), MonitorError> {
+    if control.id == CTRL_ID_RESTORE_DEFAULTS {
+        return Ok(());
+    }
     let mut guard = state().lock().expect("mock state poisoned");
     guard.insert((monitor.id.clone(), control.id), val);
     Ok(())

@@ -16,6 +16,8 @@ pub use error::MonitorError;
 pub use types::{
     Monitor, MonitorControl, MonitorControlBar, MonitorControlRadio, MonitorControlType,
     RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+    CTRL_ID_RESTORE_DEFAULTS, VCP_RESTORE_FACTORY_COLOR, VCP_RESTORE_FACTORY_DEFAULTS,
+    VCP_RESTORE_FACTORY_GEOMETRY, VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST,
 };
 
 /// Returns all detected monitors with identity and communication metadata.
@@ -75,6 +77,21 @@ pub fn SetMonitorControl(
 }
 
 fn validate_value(control: &MonitorControl, val: u32) -> Result<(), MonitorError> {
+    if control.id == CTRL_ID_RESTORE_DEFAULTS
+        && ![
+            VCP_RESTORE_FACTORY_DEFAULTS,
+            VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST,
+            VCP_RESTORE_FACTORY_GEOMETRY,
+            VCP_RESTORE_FACTORY_COLOR,
+        ]
+        .contains(&val)
+    {
+        return Err(MonitorError::InvalidOption {
+            control: control.name.clone(),
+            val,
+        });
+    }
+
     match &control.control {
         None => Ok(()),
         Some(MonitorControlType::Bar(bar)) => {
@@ -130,5 +147,44 @@ mod tests {
         assert_eq!(refreshed.val, 64);
         assert_eq!(refreshed.old_val, 64);
         assert!(!refreshed.modified);
+    }
+
+    #[test]
+    fn validates_restore_defaults_vcp_options() {
+        let monitors = mock::enumerate_monitors().unwrap();
+        let controls = mock::load_controls(&monitors[0]).unwrap();
+        let loaded_control = controls
+            .iter()
+            .find(|control| control.id == CTRL_ID_RESTORE_DEFAULTS)
+            .expect("restore defaults control should be available");
+        let Some(MonitorControlType::Radio(radio)) = &loaded_control.control else {
+            panic!("restore defaults should expose radio options");
+        };
+        assert_eq!(
+            radio
+                .radio_control_options
+                .iter()
+                .map(|option| option.id)
+                .collect::<Vec<_>>(),
+            vec![
+                VCP_RESTORE_FACTORY_DEFAULTS,
+                VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST,
+                VCP_RESTORE_FACTORY_GEOMETRY,
+                VCP_RESTORE_FACTORY_COLOR,
+            ]
+        );
+
+        for value in [
+            VCP_RESTORE_FACTORY_DEFAULTS,
+            VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST,
+            VCP_RESTORE_FACTORY_GEOMETRY,
+            VCP_RESTORE_FACTORY_COLOR,
+        ] {
+            assert!(validate_value(loaded_control, value).is_ok());
+        }
+        assert!(matches!(
+            validate_value(loaded_control, 0x07),
+            Err(MonitorError::InvalidOption { .. })
+        ));
     }
 }

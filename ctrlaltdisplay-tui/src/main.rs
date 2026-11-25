@@ -16,7 +16,7 @@ use crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
 
-use ctrlaltdisplay_core::MonitorControlType;
+use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_RESTORE_DEFAULTS};
 
 use crate::app::{AppState, FocusPane};
 use crate::worker::{spawn_worker, WorkerCommand};
@@ -124,7 +124,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                     app.current_monitor().cloned(),
                                     app.current_control().cloned(),
                                 ) {
-                                    if ctrl.modified {
+                                    if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
                                         app.busy = true;
                                         app.status_msg = format!("Applying {}...", ctrl.name);
                                         let _ = worker.tx.send(WorkerCommand::ApplyControl(
@@ -257,7 +257,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                         app.current_monitor().cloned(),
                                         app.current_control().cloned(),
                                     ) {
-                                        if ctrl.modified {
+                                        if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
                                             app.busy = true;
                                             app.status_msg = format!("Applying {}...", ctrl.name);
                                             let _ = worker.tx.send(WorkerCommand::ApplyControl(

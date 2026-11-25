@@ -23,8 +23,9 @@ use windows::Win32::Graphics::Gdi::{
 use crate::db::{default_standard_vcps, MonitorDatabase};
 use crate::error::MonitorError;
 use crate::types::{
-    Monitor, MonitorControl, MonitorControlRadio, MonitorControlType, RadioControlOption,
-    CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+    restore_defaults_control, Monitor, MonitorControl, MonitorControlRadio, MonitorControlType,
+    RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+    CTRL_ID_RESTORE_DEFAULTS,
 };
 
 struct PhysicalMonitorGuard {
@@ -234,6 +235,7 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
                         });
                     }
                 }
+                controls.push(restore_defaults_control());
             }
         }
     }
@@ -247,7 +249,7 @@ pub fn refresh_control(
 ) -> Result<MonitorControl, MonitorError> {
     let mut updated = control.clone();
     match control.id {
-        CTRL_ID_INFORMATION => Ok(updated),
+        CTRL_ID_INFORMATION | CTRL_ID_RESTORE_DEFAULTS => Ok(updated),
         CTRL_ID_RESOLUTION | CTRL_ID_REFRESH_RATE => {
             let (res_ctrl, hz_ctrl) = build_display_mode_controls(&monitor.gdi_device_name)?;
             Ok(if control.id == CTRL_ID_RESOLUTION {
@@ -278,30 +280,33 @@ pub fn apply_control(
 ) -> Result<(), MonitorError> {
     match control.id {
         CTRL_ID_INFORMATION => Ok(()),
+        CTRL_ID_RESTORE_DEFAULTS => write_vcp(monitor, val as u8, 1),
         CTRL_ID_RESOLUTION => {
             let w = val >> 16;
             let h = val & 0xFFFF;
             apply_display_mode(&monitor.gdi_device_name, Some((w, h)), None)
         }
         CTRL_ID_REFRESH_RATE => apply_display_mode(&monitor.gdi_device_name, None, Some(val)),
-        vcp => {
-            let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
-            let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
-            let handle = guard
-                .handle_at(monitor.physical_index)
-                .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
-            unsafe {
-                let ok = SetVCPFeature(handle, vcp as u8, val);
-                if ok == 0 {
-                    return Err(MonitorError::Win32 {
-                        api: "SetVCPFeature",
-                        message: format!("failed to write VCP {vcp:#04x} = {val}"),
-                    });
-                }
-            }
-            Ok(())
+        vcp => write_vcp(monitor, vcp as u8, val),
+    }
+}
+
+fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> {
+    let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
+    let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
+    let handle = guard
+        .handle_at(monitor.physical_index)
+        .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
+    unsafe {
+        let ok = SetVCPFeature(handle, code, val);
+        if ok == 0 {
+            return Err(MonitorError::Win32 {
+                api: "SetVCPFeature",
+                message: format!("failed to write VCP {code:#04x} = {val}"),
+            });
         }
     }
+    Ok(())
 }
 
 fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {

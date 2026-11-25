@@ -30,6 +30,7 @@ cargo run -p ctrlaltdisplay-tui --release
 - `Z`: Reset modified value back to original setting
 - `A`: Apply all pending control modifications
 - `Enter`: Select item and advance to next column (Columns 1–2), or apply modified value (Column 3)
+- `Restore Defaults`: Select a factory reset command in the control setting pane and apply it. These write-only monitor commands cannot be undone.
 - `R`: Refresh monitor list and controls
 - `V`: Revert all monitor controls to their initial loaded values, (useful if your monitor becomes unusable!)
 - `Esc`: Move to previous column (Columns 2–3), or exit (Column 1)

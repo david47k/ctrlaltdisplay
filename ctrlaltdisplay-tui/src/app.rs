@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 
-use ctrlaltdisplay_core::{Monitor, MonitorControl, MonitorControlType, CTRL_ID_RESOLUTION};
+use ctrlaltdisplay_core::{
+    Monitor, MonitorControl, MonitorControlType, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
+};
 
 use crate::worker::WorkerEvent;
 
@@ -197,6 +199,9 @@ impl AppState {
             return false;
         };
         self.controls.iter().any(|ctrl| {
+            if ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
+                return ctrl.modified;
+            }
             if ctrl.control.is_none() {
                 return false;
             }
@@ -215,6 +220,13 @@ impl AppState {
         let mut local_reverted = 0usize;
 
         for ctrl in &mut self.controls {
+            if ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
+                if ctrl.modified {
+                    ctrl.reset();
+                    local_reverted += 1;
+                }
+                continue;
+            }
             if ctrl.control.is_none() {
                 continue;
             }
@@ -315,7 +327,11 @@ impl AppState {
                     if let Some(slot) = self.controls.iter_mut().find(|c| c.id == control_id) {
                         slot.val = applied_val;
                         slot.mark_applied();
-                        self.status_msg = format!("Applied {} = {}", slot.name, applied_val);
+                        self.status_msg = if control_id == CTRL_ID_RESTORE_DEFAULTS {
+                            format!("Sent {}", slot.current_option_name().unwrap_or(&slot.name))
+                        } else {
+                            format!("Applied {} = {}", slot.name, applied_val)
+                        };
                     }
                     if control_id == CTRL_ID_RESOLUTION {
                         if let Some(m) = self.current_monitor().cloned() {
@@ -583,6 +599,30 @@ mod tests {
             physical_index: 0,
             hmonitor_raw: 1,
         }
+    }
+
+    #[test]
+    fn pending_restore_command_can_be_reverted_but_applied_command_cannot() {
+        let mut app = AppState::new();
+        let monitor = sample_monitor();
+        let restore = ctrlaltdisplay_core::types::restore_defaults_control();
+        app.monitors.push(monitor.clone());
+        app.initial_controls
+            .insert(monitor.id, vec![restore.clone()]);
+        app.controls.push(restore);
+        app.controls[0].set_local_val(ctrlaltdisplay_core::VCP_RESTORE_FACTORY_GEOMETRY);
+
+        assert!(app.can_revert());
+        assert!(app.prepare_revert().is_none());
+        assert_eq!(
+            app.controls[0].val,
+            ctrlaltdisplay_core::VCP_RESTORE_FACTORY_DEFAULTS
+        );
+        assert!(!app.controls[0].modified);
+
+        app.controls[0].set_local_val(ctrlaltdisplay_core::VCP_RESTORE_FACTORY_GEOMETRY);
+        app.controls[0].mark_applied();
+        assert!(!app.can_revert());
     }
 
     #[test]
