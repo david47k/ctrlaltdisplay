@@ -5,6 +5,7 @@ pub const CTRL_ID_INFORMATION: u32 = 0x1000_0001;
 pub const CTRL_ID_RESOLUTION: u32 = 0x1000_0002;
 pub const CTRL_ID_REFRESH_RATE: u32 = 0x1000_0003;
 pub const CTRL_ID_RESTORE_DEFAULTS: u32 = 0x1000_0004;
+pub const DEFAULT_VCP_WRITE_DELAY_MS: u64 = 50;
 
 pub const VCP_RESTORE_FACTORY_DEFAULTS: u32 = 0x04;
 pub const VCP_RESTORE_FACTORY_LUMINANCE_CONTRAST: u32 = 0x05;
@@ -123,10 +124,17 @@ pub struct Monitor {
     pub gdi_device_name: String,
     /// Communication method (e.g., "DDC/CI (HL)").
     pub comm_method: String,
+    /// Delay in milliseconds after each successful DDC/CI VCP write.
+    #[serde(default = "default_vcp_write_delay_ms")]
+    pub vcp_write_delay_ms: u64,
     /// Manufacturer / PnP vendor code (e.g., "LEN").
     pub manufacturer: String,
     /// Physical monitor index on the HMONITOR (usually 0).
     pub physical_index: usize,
     /// Raw HMONITOR handle value (stored as isize for Send + Sync safety).
     pub hmonitor_raw: isize,
+}
+
+fn default_vcp_write_delay_ms() -> u64 {
+    DEFAULT_VCP_WRITE_DELAY_MS
 }

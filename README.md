@@ -47,7 +47,7 @@ cargo run -p ctrlaltdisplay-tui --release
 
 ## Custom Monitor Profiles
 
-Embedded profiles live in `ctrlaltdisplay-core/data/monitors/` (including `LEN67C5.toml` for the Lenovo R27qe). You can add or override monitor profiles at runtime by placing `<PNP_ID>.toml` files in `%APPDATA%\CtrlAltDisplay\monitors\`.
+Embedded profiles live in `ctrlaltdisplay-core/data/monitors/` (including `LEN67C5.toml` for the Lenovo R27qe). You can add or override monitor profiles at runtime by placing `<PNP_ID>.toml` files in `%APPDATA%\CtrlAltDisplay\monitors\`. Set `vcp_write_delay_ms` in a profile to configure the delay after each successful VCP write (default: 50 ms).
 
 ## See Also
 

@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
+use std::time::Duration;
 
 use windows::core::PCWSTR;
 use windows::Win32::Devices::Display::{
@@ -25,7 +26,7 @@ use crate::error::MonitorError;
 use crate::types::{
     restore_defaults_control, Monitor, MonitorControl, MonitorControlRadio, MonitorControlType,
     RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
-    CTRL_ID_RESTORE_DEFAULTS,
+    CTRL_ID_RESTORE_DEFAULTS, DEFAULT_VCP_WRITE_DELAY_MS,
 };
 
 struct PhysicalMonitorGuard {
@@ -137,6 +138,9 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                     let comm_method = profile
                         .map(|p| p.comm_method.clone())
                         .unwrap_or_else(|| "DDC/CI (HL)".into());
+                    let vcp_write_delay_ms = profile
+                        .map(|p| p.vcp_write_delay_ms)
+                        .unwrap_or(DEFAULT_VCP_WRITE_DELAY_MS);
 
                     result.push(Monitor {
                         id: format!("{gdi_device_name}#{pnp_id}#{phys_idx}"),
@@ -144,6 +148,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                         name,
                         gdi_device_name: gdi_device_name.clone(),
                         comm_method,
+                        vcp_write_delay_ms,
                         manufacturer,
                         physical_index: phys_idx,
                         hmonitor_raw: hmon.0 as isize,
@@ -164,6 +169,9 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                 let manufacturer = profile
                     .map(|p| p.manufacturer.clone())
                     .unwrap_or_else(|| pnp_id.chars().take(3).collect());
+                let vcp_write_delay_ms = profile
+                    .map(|p| p.vcp_write_delay_ms)
+                    .unwrap_or(DEFAULT_VCP_WRITE_DELAY_MS);
 
                 result.push(Monitor {
                     id: format!("{gdi_device_name}#{pnp_id}#0"),
@@ -171,6 +179,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                     name,
                     gdi_device_name: gdi_device_name.clone(),
                     comm_method: "GDI Only".into(),
+                    vcp_write_delay_ms,
                     manufacturer,
                     physical_index: 0,
                     hmonitor_raw: hmon.0 as isize,
@@ -297,16 +306,20 @@ fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> 
     let handle = guard
         .handle_at(monitor.physical_index)
         .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
-    unsafe {
+    let write_result = unsafe {
         let ok = SetVCPFeature(handle, code, val);
         if ok == 0 {
-            return Err(MonitorError::Win32 {
+            Err(MonitorError::Win32 {
                 api: "SetVCPFeature",
                 message: format!("failed to write VCP {code:#04x} = {val}"),
-            });
+            })
+        } else {
+            Ok(())
         }
-    }
-    Ok(())
+    };
+    drop(guard);
+    std::thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+    write_result
 }
 
 fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {

@@ -2,6 +2,7 @@ pnp_id = "LEN67C5"
 model_name = "Lenovo R27qe"
 manufacturer = "Lenovo"
 comm_method = "DDC/CI (HL)"
+vcp_write_delay_ms = 100
 
 [[controls]]
 vcp = 0x10

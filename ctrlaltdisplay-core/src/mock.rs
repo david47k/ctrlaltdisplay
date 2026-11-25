@@ -6,7 +6,7 @@ use crate::error::MonitorError;
 use crate::types::{
     restore_defaults_control, Monitor, MonitorControl, MonitorControlRadio, MonitorControlType,
     RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
-    CTRL_ID_RESTORE_DEFAULTS,
+    CTRL_ID_RESTORE_DEFAULTS, DEFAULT_VCP_WRITE_DELAY_MS,
 };
 
 static MOCK_STATE: OnceLock<Mutex<HashMap<(String, u32), u32>>> = OnceLock::new();
@@ -35,6 +35,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
         name: "Lenovo R27qe".into(),
         gdi_device_name: r"\\.\DISPLAY1".into(),
         comm_method: "DDC/CI (HL)".into(),
+        vcp_write_delay_ms: DEFAULT_VCP_WRITE_DELAY_MS,
         manufacturer: "Lenovo".into(),
         physical_index: 0,
         hmonitor_raw: 1,

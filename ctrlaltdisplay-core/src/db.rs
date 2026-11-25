@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::error::MonitorError;
 use crate::types::{
     MonitorControlBar, MonitorControlRadio, MonitorControlType, RadioControlOption,
+    DEFAULT_VCP_WRITE_DELAY_MS,
 };
 
 const EMBEDDED_LEN67C5: &str = include_str!("../data/monitors/LEN67C5.toml");
@@ -57,7 +58,13 @@ pub struct MonitorProfile {
     pub model_name: String,
     pub manufacturer: String,
     pub comm_method: String,
+    #[serde(default = "default_vcp_write_delay_ms")]
+    pub vcp_write_delay_ms: u64,
     pub controls: Vec<DbControlDef>,
+}
+
+fn default_vcp_write_delay_ms() -> u64 {
+    DEFAULT_VCP_WRITE_DELAY_MS
 }
 
 #[derive(Debug, Clone)]
@@ -171,6 +178,7 @@ mod tests {
         let profile = db.get("LEN67C5").expect("LEN67C5 profile must exist");
         assert_eq!(profile.model_name, "Lenovo R27qe");
         assert_eq!(profile.comm_method, "DDC/CI (HL)");
+        assert_eq!(profile.vcp_write_delay_ms, 100);
         assert!(profile.controls.iter().any(|c| c.vcp == 0xE0 && c.name == "Response Time"));
         assert!(profile.controls.iter().any(|c| c.vcp == 0xEA && c.name == "Dynamic Contrast"));
         assert!(profile.controls.iter().any(|c| c.vcp == 0xEF && c.name == "HDR"));
@@ -197,5 +205,24 @@ mod tests {
             assert_eq!(control.name, name);
             assert!(matches!(control.kind, DbControlKind::Bar));
         }
+    }
+
+    #[test]
+    fn monitor_profile_defaults_vcp_write_delay_to_50ms() {
+        let profile: MonitorProfile = toml::from_str(
+            r#"
+                pnp_id = "TEST"
+                model_name = "Test Monitor"
+                manufacturer = "Test"
+                comm_method = "DDC/CI"
+                controls = []
+            "#,
+        )
+        .expect("minimal monitor profile should parse");
+
+        assert_eq!(
+            profile.vcp_write_delay_ms,
+            DEFAULT_VCP_WRITE_DELAY_MS
+        );
     }
 }
