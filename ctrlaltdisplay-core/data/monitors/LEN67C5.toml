@@ -2,7 +2,7 @@ pnp_id = "LEN67C5"
 model_name = "Lenovo R27qe"
 manufacturer = "Lenovo"
 comm_method = "DDC/CI (HL)"
-vcp_write_delay_ms = 100
+vcp_write_delay_ms = 200
 
 [[controls]]
 vcp = 0x10
@@ -61,13 +61,12 @@ name = "Color Preset"
 desc = "Selects monitor color temperature or gamut preset via DDC/CI VCP 0x14."
 kind = "radio"
 options = [
+  { id = 15, name = "DCI-P3" },
   { id = 1, name = "sRGB" },
-  { id = 4, name = "5000K" },
-  { id = 5, name = "6500K" },
-  { id = 6, name = "7500K" },
-  { id = 7, name = "Neutral" },
-  { id = 8, name = "9300K" },
-  { id = 11, name = "User 1" },
+  { id = 5, name = "6500K (Warm)" },
+  { id = 6, name = "7500K (Neutral)" },
+  { id = 8, name = "9300K (Cool)" },
+  { id = 11, name = "User" },
 ]
 
 [[controls]]
@@ -105,4 +104,29 @@ options = [
   { id = 7, name = "HDR Game" },
   { id = 8, name = "HDR Movie" },
   { id = 9, name = "HDR Photo" },
+]
+
+[[controls]]
+vcp = 0xF7
+name = "Adaptive Sync"
+desc = "Toggles adaptive sync via Lenovo VCP 0xF7."
+kind = "radio"
+options = [
+  { id = 0, name = "Off" },
+  { id = 1, name = "On" },
+]
+
+[[controls]]
+vcp = 0xF9
+name = "Game Mode"
+desc = "Selects monitor game mode via Lenovo VCP 0xF9."
+kind = "radio"
+options = [
+  { id = 0, name = "Standard" },
+  { id = 1, name = "FPS1" },
+  { id = 2, name = "FPS2" },
+  { id = 3, name = "Racing" },
+  { id = 4, name = "RTS" },
+  { id = 5, name = "Game1" },
+  { id = 6, name = "Game2" },
 ]
