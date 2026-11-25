@@ -25,6 +25,7 @@ pub enum MouseAction {
     Apply,
     Refresh,
     Revert,
+    ApplyAll,
     Quit,
     ScrollMonitorUp,
     ScrollMonitorDown,
@@ -57,6 +58,11 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             return MouseAction::None;
         }
         let mut x = rows[0].x;
+        let apply_all_end = x + "[A] Apply All ".len() as u16;
+        if mouse.column >= x && mouse.column < apply_all_end {
+            return MouseAction::ApplyAll;
+        }
+        x = apply_all_end;
         let refresh_end = x + "[R] Refresh ".len() as u16;
         if mouse.column >= x && mouse.column < refresh_end {
             return MouseAction::Refresh;
@@ -320,6 +326,14 @@ fn render_header(frame: &mut Frame, area: Rect, app: &AppState) {
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
+    let apply_all_style = if app.controls.iter().any(|ctrl| ctrl.modified) {
+        Style::default()
+            .fg(Color::Green)
+            .bg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Gray).bg(Color::DarkGray)
+    };
     let revert_style = if app.can_revert() {
         Style::default()
             .fg(Color::Yellow)
@@ -329,6 +343,7 @@ fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
         Style::default().fg(Color::Gray).bg(Color::DarkGray)
     };
     let line = Line::from(vec![
+        Span::styled("[A] Apply All ", apply_all_style),
         Span::styled(
             "[R] Refresh ",
             Style::default().fg(Color::Yellow).bg(Color::DarkGray),
@@ -660,14 +675,18 @@ mod tests {
 
         assert_eq!(
             mouse_action(area, &app, bottom_mouse(2)),
+            MouseAction::ApplyAll
+        );
+        assert_eq!(
+            mouse_action(area, &app, bottom_mouse(16)),
             MouseAction::Refresh
         );
         assert_eq!(
-            mouse_action(area, &app, bottom_mouse(14)),
+            mouse_action(area, &app, bottom_mouse(29)),
             MouseAction::Revert
         );
         assert_eq!(
-            mouse_action(area, &app, bottom_mouse(26)),
+            mouse_action(area, &app, bottom_mouse(41)),
             MouseAction::Quit
         );
     }

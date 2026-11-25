@@ -11,6 +11,7 @@ pub enum WorkerCommand {
     LoadControls(Monitor),
     RefreshControl(Monitor, MonitorControl),
     ApplyControl(Monitor, MonitorControl, u32),
+    ApplyControls(Monitor, Vec<(MonitorControl, u32)>),
     RevertControls(Monitor, Vec<(MonitorControl, u32)>),
 }
 
@@ -32,6 +33,12 @@ pub enum WorkerEvent {
     ControlsReverted {
         monitor_id: String,
         reverted: Vec<(u32, u32)>,
+        error: Option<String>,
+        reload_controls: bool,
+    },
+    ControlsApplied {
+        monitor_id: String,
+        applied: Vec<(u32, u32)>,
         error: Option<String>,
         reload_controls: bool,
     },
@@ -101,6 +108,35 @@ pub fn spawn_worker() -> WorkerHandle {
                             let _ = evt_tx.send(WorkerEvent::Error(e.to_string()));
                         }
                     }
+                }
+                WorkerCommand::ApplyControls(monitor, mut items) => {
+                    let monitor_id = monitor.id.clone();
+                    let mut applied = Vec::new();
+                    let mut first_error = None;
+                    let mut reload_controls = false;
+                    items.sort_by_key(|(control, _)| control.id != CTRL_ID_RESOLUTION);
+                    for (control, val) in items {
+                        let control_id = control.id;
+                        match set_monitor_control(&monitor, &control, val) {
+                            Ok(()) => {
+                                if control_id == CTRL_ID_RESOLUTION {
+                                    reload_controls = true;
+                                }
+                                applied.push((control_id, val));
+                            }
+                            Err(e) => {
+                                if first_error.is_none() {
+                                    first_error = Some(format!("{}: {e}", control.name));
+                                }
+                            }
+                        }
+                    }
+                    let _ = evt_tx.send(WorkerEvent::ControlsApplied {
+                        monitor_id,
+                        applied,
+                        error: first_error,
+                        reload_controls,
+                    });
                 }
                 WorkerCommand::RevertControls(monitor, items) => {
                     let monitor_id = monitor.id.clone();

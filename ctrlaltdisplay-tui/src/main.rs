@@ -95,6 +95,13 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<
                                 let _ = worker.tx.send(WorkerCommand::RevertControls(mon, items));
                             }
                         }
+                        KeyCode::Char('a') | KeyCode::Char('A') if is_press && !app.busy => {
+                            if let Some((mon, items)) = app.prepare_apply_all() {
+                                app.busy = true;
+                                app.status_msg = format!("Applying {} control(s)...", items.len());
+                                let _ = worker.tx.send(WorkerCommand::ApplyControls(mon, items));
+                            }
+                        }
                         KeyCode::F(5) if is_press && !app.busy => {
                             if let (Some(mon), Some(ctrl)) = (
                                 app.current_monitor().cloned(),
@@ -274,6 +281,18 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<
                                         let _ = worker
                                             .tx
                                             .send(WorkerCommand::RevertControls(mon, items));
+                                    }
+                                }
+                            }
+                            ui::MouseAction::ApplyAll => {
+                                if !app.busy {
+                                    if let Some((mon, items)) = app.prepare_apply_all() {
+                                        app.busy = true;
+                                        app.status_msg =
+                                            format!("Applying {} control(s)...", items.len());
+                                        let _ = worker
+                                            .tx
+                                            .send(WorkerCommand::ApplyControls(mon, items));
                                     }
                                 }
                             }
