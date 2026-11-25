@@ -32,6 +32,7 @@ impl Drop for TerminalGuard {
 }
 
 fn main() -> io::Result<()> {
+    let debug = std::env::args().any(|arg| arg == "--debug");
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let _ = disable_raw_mode();
@@ -48,14 +49,14 @@ fn main() -> io::Result<()> {
     let backend = CrosstermBackend::new(stdout);
     let mut terminal = Terminal::new(backend)?;
 
-    run_app(&mut terminal)
+    run_app(&mut terminal, debug)
 }
 
-fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> {
+fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -> io::Result<()> {
     let worker = spawn_worker();
     let _ = worker.tx.send(WorkerCommand::LoadMonitors);
 
-    let mut app = AppState::new();
+    let mut app = AppState::new_with_debug(debug);
 
     while !app.should_quit {
         while let Ok(evt) = worker.rx.try_recv() {

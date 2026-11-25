@@ -5,7 +5,7 @@ comm_method = "DDC/CI (HL)"
 
 [[controls]]
 vcp = 0x10
-name = "Brightness"
+name = "Brightness (Luminance)"
 desc = "Adjusts panel backlight luminance via DDC/CI VCP 0x10."
 kind = "bar"
 
@@ -28,7 +28,7 @@ options = [
 
 [[controls]]
 vcp = 0x86
-name = "Aspect Ratio / Display Scaling"
+name = "Display Scaling (Aspect Ratio)"
 desc = "Controls monitor-side image scaling mode via DDC/CI VCP 0x86."
 kind = "radio"
 options = [

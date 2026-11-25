@@ -1,10 +1,10 @@
 # CtrlAltDisplay
 
-Windows 11 Display/Monitor control suite written in Rust. Made with AI.
+Windows 11 Display/Monitor control program for Lenovo R27qe. Other monitors supported. Written in Rust. Made with AI.
 
 ## Why
 
-The controls on my Lenovo monitor are hidden where you cannot see them, so you don't know which button you are pressing. Windows has support for some features (such as resolution, refresh rate, and brightness/contrast with PowerToys) but doesn't support other settings, such as color presets, and manufacturer-specific settings such as Response Time and Dynamic Contrast. Although there is a "Lenovo Accessories and Display Manager" that lets you access these settings from within Windows, it is a bloated app that has unneccessary AI and uses too many resources. So I used AI to develop this app to replace the bloated one.
+The controls on my Lenovo monitor are hidden where you cannot see them, so you don't know which button you are pressing. Windows has support for some features (such as resolution, refresh rate, and brightness/contrast with PowerToys) but doesn't support other settings, such as Response Time and Dynamic Contrast. Although there is a "Lenovo Accessories and Display Manager" that lets you access these settings from within Windows, it is a bloated app that has unneccessary AI and uses too many resources. So I used AI to develop this app to replace the bloated one.
 
 ## Workspace Layout
 
@@ -47,3 +47,9 @@ cargo run -p ctrlaltdisplay-tui --release
 ## Custom Monitor Profiles
 
 Embedded profiles live in `ctrlaltdisplay-core/data/monitors/` (including `LEN67C5.toml` for the Lenovo R27qe). You can add or override monitor profiles at runtime by placing `<PNP_ID>.toml` files in `%APPDATA%\CtrlAltDisplay\monitors\`.
+
+## See Also
+
+NirSoft [Control My Monitor](https://www.nirsoft.net/utils/control_my_monitor.html)
+
+Powertoys [Power Display](https://learn.microsoft.com/en-us/windows/powertoys/power-display)

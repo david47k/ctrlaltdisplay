@@ -12,6 +12,7 @@ pub enum FocusPane {
 }
 
 pub struct AppState {
+    pub debug: bool,
     pub monitors: Vec<Monitor>,
     pub selected_monitor: usize,
     pub controls: Vec<MonitorControl>,
@@ -26,7 +27,12 @@ pub struct AppState {
 
 impl AppState {
     pub fn new() -> Self {
+        Self::new_with_debug(false)
+    }
+
+    pub fn new_with_debug(debug: bool) -> Self {
         Self {
+            debug,
             monitors: Vec::new(),
             selected_monitor: 0,
             controls: Vec::new(),
@@ -390,6 +396,12 @@ impl AppState {
 mod tests {
     use super::*;
     use ctrlaltdisplay_core::{MonitorControlBar, MonitorControlRadio, RadioControlOption};
+
+    #[test]
+    fn debug_display_is_disabled_by_default_and_enabled_explicitly() {
+        assert!(!AppState::new().debug);
+        assert!(AppState::new_with_debug(true).debug);
+    }
 
     #[test]
     fn bar_modify_and_reset_updates_modified_flag() {

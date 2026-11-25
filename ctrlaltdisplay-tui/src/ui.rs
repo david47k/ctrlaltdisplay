@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crossterm::event::{MouseEvent, MouseEventKind};
-use ctrlaltdisplay_core::MonitorControlType;
+use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_INFORMATION};
 
 use crate::app::{AppState, FocusPane};
 
@@ -471,7 +471,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
 
     // Row 1: Control Name
     let mod_badge = if ctrl.modified { " [Modified]" } else { "" };
-    let title = Paragraph::new(Line::from(vec![
+    let mut title_spans = vec![
         Span::styled(
             &ctrl.name,
             Style::default()
@@ -479,7 +479,14 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                 .add_modifier(Modifier::BOLD),
         ),
         Span::styled(mod_badge, Style::default().fg(Color::Yellow)),
-    ]));
+    ];
+    if app.debug && ctrl.control.is_some() && ctrl.id < CTRL_ID_INFORMATION {
+        title_spans.push(Span::styled(
+            format!(" [VCP {:#04x}]", ctrl.id),
+            Style::default().fg(Color::Gray),
+        ));
+    }
+    let title = Paragraph::new(Line::from(title_spans));
     frame.render_widget(title, rows[0]);
 
     // Row 2: Control Widget
@@ -553,7 +560,11 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                 .iter()
                 .map(|opt| {
                     let selected_mark = if opt.id == ctrl.val { "●" } else { "○" };
-                    ListItem::new(format!("{selected_mark} {} ({})", opt.name, opt.id))
+                    if app.debug {
+                        ListItem::new(format!("{selected_mark} {} ({})", opt.name, opt.id))
+                    } else {
+                        ListItem::new(format!("{selected_mark} {}", opt.name))
+                    }
                 })
                 .collect();
             let mut state = ListState::default();
@@ -580,14 +591,24 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
             } else {
                 format!(" | Current: {}", ctrl.val)
             };
-            format!("{}\nOld Value: {}{custom}", ctrl.desc, ctrl.old_val)
+            let debug_str = if app.debug {
+                format!("\nOld Value: {}{custom}", ctrl.old_val)
+            } else {
+                String::new()
+            };
+            format!("{}{}", ctrl.desc, debug_str)
         }
         Some(MonitorControlType::Bar(_)) => {
-            format!("{}\nOld Value: {}", ctrl.desc, ctrl.old_val)
+            let debug_str = if app.debug {
+                format!("\nOld Value: {}", ctrl.old_val)
+            } else {
+                String::new()
+            };
+            format!("{}{}", ctrl.desc, debug_str)
         }
     };
     let desc = Paragraph::new(desc_text)
-        .block(Block::default().borders(Borders::TOP))
+        .block(Block::default())
         .wrap(Wrap { trim: true });
     frame.render_widget(desc, rows[2]);
 
