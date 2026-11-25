@@ -279,7 +279,7 @@ fn render_monitor_list(frame: &mut Frame, area: Rect, app: &AppState) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border_style(active))
-        .title("1 · Monitors");
+        .title("Monitors");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -321,7 +321,7 @@ fn render_control_list(frame: &mut Frame, area: Rect, app: &AppState) {
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border_style(active))
-        .title("2 · Controls");
+        .title("Controls");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
@@ -353,7 +353,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     let outer = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border_style(active))
-        .title("3 · Control Setting");
+        .title("Setting");
     let inner = outer.inner(area);
     frame.render_widget(outer, area);
 
@@ -444,7 +444,6 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                     )),
                     Line::from(""),
                     Line::from(" Up/Down"),
-                    Line::from(" -/+"),
                     Line::from(" PgUp/PgDn"),
                 ])
                 .wrap(Wrap { trim: false }),
