@@ -126,6 +126,27 @@ pub fn default_standard_vcps() -> Vec<DbControlDef> {
             options: vec![],
         },
         DbControlDef {
+            vcp: 0x62,
+            name: "Speaker Volume".into(),
+            desc: "Adjusts speaker volume via DDC/CI VCP 0x62.".into(),
+            kind: DbControlKind::Bar,
+            options: vec![],
+        },
+        DbControlDef {
+            vcp: 0x72,
+            name: "Gamma".into(),
+            desc: "Adjusts display gamma via DDC/CI VCP 0x72.".into(),
+            kind: DbControlKind::Bar,
+            options: vec![],
+        },
+        DbControlDef {
+            vcp: 0x87,
+            name: "Sharpness".into(),
+            desc: "Adjusts image sharpness via DDC/CI VCP 0x87.".into(),
+            kind: DbControlKind::Bar,
+            options: vec![],
+        },
+        DbControlDef {
             vcp: 0x60,
             name: "Input Select".into(),
             desc: "Switches active video input via DDC/CI VCP 0x60.".into(),
@@ -153,5 +174,28 @@ mod tests {
         assert!(profile.controls.iter().any(|c| c.vcp == 0xE0 && c.name == "Response Time"));
         assert!(profile.controls.iter().any(|c| c.vcp == 0xEA && c.name == "Dynamic Contrast"));
         assert!(profile.controls.iter().any(|c| c.vcp == 0xEF && c.name == "HDR"));
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0x62 && c.name == "Speaker Volume"));
+        assert!(profile.controls.iter().any(|c| c.vcp == 0x72 && c.name == "Gamma"));
+        assert!(profile.controls.iter().any(|c| c.vcp == 0x87 && c.name == "Sharpness"));
+    }
+
+    #[test]
+    fn default_standard_vcps_include_volume_gamma_and_sharpness() {
+        let controls = default_standard_vcps();
+        for (vcp, name) in [
+            (0x62, "Speaker Volume"),
+            (0x72, "Gamma"),
+            (0x87, "Sharpness"),
+        ] {
+            let control = controls
+                .iter()
+                .find(|control| control.vcp == vcp)
+                .expect("standard control should be defined");
+            assert_eq!(control.name, name);
+            assert!(matches!(control.kind, DbControlKind::Bar));
+        }
     }
 }

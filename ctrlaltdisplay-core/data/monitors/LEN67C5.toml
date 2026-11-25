@@ -16,6 +16,24 @@ desc = "Adjusts panel contrast ratio via DDC/CI VCP 0x12."
 kind = "bar"
 
 [[controls]]
+vcp = 0x62
+name = "Speaker Volume"
+desc = "Adjusts speaker volume via DDC/CI VCP 0x62."
+kind = "bar"
+
+[[controls]]
+vcp = 0x72
+name = "Gamma"
+desc = "Adjusts display gamma via DDC/CI VCP 0x72."
+kind = "bar"
+
+[[controls]]
+vcp = 0x87
+name = "Sharpness"
+desc = "Adjusts image sharpness via DDC/CI VCP 0x87."
+kind = "bar"
+
+[[controls]]
 vcp = 0x60
 name = "Input Select"
 desc = "Switches active video input source via DDC/CI VCP 0x60."
