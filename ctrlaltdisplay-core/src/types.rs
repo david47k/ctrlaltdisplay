@@ -1,0 +1,92 @@
+use serde::{Deserialize, Serialize};
+
+/// Synthetic control IDs for OS-level (non-VCP) controls.
+pub const CTRL_ID_INFORMATION: u32 = 0x1000_0001;
+pub const CTRL_ID_RESOLUTION: u32 = 0x1000_0002;
+pub const CTRL_ID_REFRESH_RATE: u32 = 0x1000_0003;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RadioControlOption {
+    pub name: String,
+    pub id: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorControlRadio {
+    pub radio_control_options: Vec<RadioControlOption>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorControlBar {
+    pub min: u32,
+    pub max: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum MonitorControlType {
+    Radio(MonitorControlRadio),
+    Bar(MonitorControlBar),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MonitorControl {
+    pub name: String,
+    pub desc: String,
+    pub id: u32,
+    pub old_val: u32,
+    pub val: u32,
+    pub modified: bool,
+    pub control: Option<MonitorControlType>,
+}
+
+impl MonitorControl {
+    /// Updates `val` and sets `modified = (val != old_val)`.
+    pub fn set_local_val(&mut self, new_val: u32) {
+        self.val = new_val;
+        self.modified = self.val != self.old_val;
+    }
+
+    /// Resets `val` back to `old_val` and clears `modified`.
+    pub fn reset(&mut self) {
+        self.val = self.old_val;
+        self.modified = false;
+    }
+
+    /// Marks the current `val` as committed (`old_val = val`, `modified = false`).
+    pub fn mark_applied(&mut self) {
+        self.old_val = self.val;
+        self.modified = false;
+    }
+
+    /// Returns the display label for the current `val` if this is a Radio control.
+    pub fn current_option_name(&self) -> Option<&str> {
+        match &self.control {
+            Some(MonitorControlType::Radio(radio)) => radio
+                .radio_control_options
+                .iter()
+                .find(|opt| opt.id == self.val)
+                .map(|opt| opt.name.as_str()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Monitor {
+    /// Stable unique identifier (e.g., GDI device name + PnP ID).
+    pub id: String,
+    /// PnP Monitor ID extracted from EDID / DisplayConfig (e.g., "LEN67C5").
+    pub pnp_id: String,
+    /// Friendly display name (e.g., "Lenovo R27qe").
+    pub name: String,
+    /// Windows GDI device name (e.g., "\\\\.\\DISPLAY1").
+    pub gdi_device_name: String,
+    /// Communication method (e.g., "DDC/CI (HL)").
+    pub comm_method: String,
+    /// Manufacturer / PnP vendor code (e.g., "LEN").
+    pub manufacturer: String,
+    /// Physical monitor index on the HMONITOR (usually 0).
+    pub physical_index: usize,
+    /// Raw HMONITOR handle value (stored as isize for Send + Sync safety).
+    pub hmonitor_raw: isize,
+}

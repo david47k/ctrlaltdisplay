@@ -1,0 +1,89 @@
+pnp_id = "LEN67C5"
+model_name = "Lenovo R27qe"
+manufacturer = "Lenovo"
+comm_method = "DDC/CI (HL)"
+
+[[controls]]
+vcp = 0x10
+name = "Brightness"
+desc = "Adjusts panel backlight luminance via DDC/CI VCP 0x10."
+kind = "bar"
+
+[[controls]]
+vcp = 0x12
+name = "Contrast"
+desc = "Adjusts panel contrast ratio via DDC/CI VCP 0x12."
+kind = "bar"
+
+[[controls]]
+vcp = 0x60
+name = "Input Select"
+desc = "Switches active video input source via DDC/CI VCP 0x60."
+kind = "radio"
+options = [
+  { id = 15, name = "DP1" },
+  { id = 17, name = "HDMI1" },
+  { id = 18, name = "HDMI2" },
+]
+
+[[controls]]
+vcp = 0x86
+name = "Aspect Ratio / Display Scaling"
+desc = "Controls monitor-side image scaling mode via DDC/CI VCP 0x86."
+kind = "radio"
+options = [
+  { id = 2, name = "Full Screen" },
+  { id = 5, name = "Original AR" },
+]
+
+[[controls]]
+vcp = 0x14
+name = "Color Preset"
+desc = "Selects monitor color temperature or gamut preset via DDC/CI VCP 0x14."
+kind = "radio"
+options = [
+  { id = 1, name = "sRGB" },
+  { id = 4, name = "5000K" },
+  { id = 5, name = "6500K" },
+  { id = 6, name = "7500K" },
+  { id = 7, name = "Neutral" },
+  { id = 8, name = "9300K" },
+  { id = 11, name = "User 1" },
+]
+
+[[controls]]
+vcp = 0xE0
+name = "Response Time"
+desc = "Configures pixel overdrive response time via Lenovo VCP 0xE0."
+kind = "radio"
+options = [
+  { id = 0, name = "Off" },
+  { id = 3, name = "Level 1" },
+  { id = 4, name = "Level 2" },
+  { id = 5, name = "Level 3" },
+  { id = 6, name = "Level 4" },
+]
+
+[[controls]]
+vcp = 0xEA
+name = "Dynamic Contrast"
+desc = "Toggles dynamic contrast enhancement via Lenovo VCP 0xEA."
+kind = "radio"
+options = [
+  { id = 0, name = "Off" },
+  { id = 1, name = "On" },
+]
+
+[[controls]]
+vcp = 0xEF
+name = "HDR"
+desc = "Selects monitor HDR mode via Lenovo VCP 0xEF."
+kind = "radio"
+options = [
+  { id = 0, name = "Off" },
+  { id = 1, name = "Auto" },
+  { id = 6, name = "HDR400" },
+  { id = 7, name = "HDR Game" },
+  { id = 8, name = "HDR Movie" },
+  { id = 9, name = "HDR Photo" },
+]

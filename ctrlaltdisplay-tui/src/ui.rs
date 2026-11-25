@@ -1,0 +1,589 @@
+use ratatui::{
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, List, ListItem, ListState, Paragraph, Wrap},
+    Frame,
+};
+
+use crossterm::event::{MouseEvent, MouseEventKind};
+use ctrlaltdisplay_core::MonitorControlType;
+
+use crate::app::{AppState, FocusPane};
+
+const BUILD_DATE: &str = env!("BUILD_DATE");
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseAction {
+    None,
+    Focus(FocusPane),
+    SelectMonitor(usize),
+    SelectControl(usize),
+    SelectRadio(usize),
+    SetBar(u32),
+    Reset,
+    Apply,
+    Refresh,
+    Revert,
+    Quit,
+}
+
+fn rect_contains(rect: Rect, x: u16, y: u16) -> bool {
+    x >= rect.x
+        && x < rect.x.saturating_add(rect.width)
+        && y >= rect.y
+        && y < rect.y.saturating_add(rect.height)
+}
+
+pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseAction {
+    if !matches!(
+        mouse.kind,
+        MouseEventKind::Down(_) | MouseEventKind::Drag(_)
+    ) {
+        return MouseAction::None;
+    }
+    if area.width < 66 || area.height < 21 {
+        return MouseAction::None;
+    }
+
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(20)])
+        .split(area);
+    if rect_contains(rows[0], mouse.column, mouse.row) {
+        let busy_tag = if app.busy { " [Working...]" } else { "" };
+        let mut x = rows[0].x;
+        x += " CtrlAltDisplay ".len() as u16;
+        x += format!(" Build: {BUILD_DATE}{busy_tag}  ").len() as u16;
+        let refresh_end = x + "[R] Refresh ".len() as u16;
+        if mouse.column >= x && mouse.column < refresh_end {
+            return MouseAction::Refresh;
+        }
+        x = refresh_end;
+        let revert_end = x + "[V] Revert ".len() as u16;
+        if mouse.column >= x && mouse.column < revert_end {
+            return MouseAction::Revert;
+        }
+        x = revert_end;
+        let quit_end = x + "[Q] Exit ".len() as u16;
+        if mouse.column >= x && mouse.column < quit_end {
+            return MouseAction::Quit;
+        }
+        return MouseAction::None;
+    }
+
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(22),
+            Constraint::Min(22),
+            Constraint::Min(22),
+        ])
+        .split(rows[1]);
+
+    if rect_contains(cols[0], mouse.column, mouse.row) {
+        let inner = Rect {
+            x: cols[0].x + 1,
+            y: cols[0].y + 1,
+            width: cols[0].width.saturating_sub(2),
+            height: cols[0].height.saturating_sub(2),
+        };
+        if rect_contains(inner, mouse.column, mouse.row) {
+            let index = ((mouse.row - inner.y) / 2) as usize;
+            if index < app.monitors.len() {
+                return MouseAction::SelectMonitor(index);
+            }
+        }
+        return MouseAction::Focus(FocusPane::MonitorList);
+    }
+
+    if rect_contains(cols[1], mouse.column, mouse.row) {
+        let inner = Rect {
+            x: cols[1].x + 1,
+            y: cols[1].y + 1,
+            width: cols[1].width.saturating_sub(2),
+            height: cols[1].height.saturating_sub(2),
+        };
+        if rect_contains(inner, mouse.column, mouse.row) {
+            let index = (mouse.row - inner.y) as usize;
+            if index < app.controls.len() {
+                return MouseAction::SelectControl(index);
+            }
+        }
+        return MouseAction::Focus(FocusPane::ControlList);
+    }
+
+    if rect_contains(cols[2], mouse.column, mouse.row) {
+        let outer = cols[2];
+        let inner = Rect {
+            x: outer.x + 1,
+            y: outer.y + 1,
+            width: outer.width.saturating_sub(2),
+            height: outer.height.saturating_sub(2),
+        };
+        let setting_rows = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(2),
+                Constraint::Min(8),
+                Constraint::Length(5),
+                Constraint::Length(3),
+            ])
+            .split(inner);
+
+        let btn_cols = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+            .split(setting_rows[3]);
+        if rect_contains(btn_cols[0], mouse.column, mouse.row) {
+            return MouseAction::Reset;
+        }
+        if rect_contains(btn_cols[1], mouse.column, mouse.row) {
+            return MouseAction::Apply;
+        }
+
+        if let Some(ctrl) = app.current_control() {
+            match &ctrl.control {
+                Some(MonitorControlType::Bar(bar)) => {
+                    let bar_cols = Layout::default()
+                        .direction(Direction::Horizontal)
+                        .constraints([Constraint::Length(7), Constraint::Min(13)])
+                        .split(setting_rows[1]);
+                    if rect_contains(bar_cols[0], mouse.column, mouse.row) {
+                        let inner_y = bar_cols[0].y + 1;
+                        let inner_height = bar_cols[0].height.saturating_sub(2);
+                        if inner_height > 0 {
+                            let offset = mouse.row.saturating_sub(inner_y).min(inner_height - 1);
+                            let ratio = 1.0 - (offset as f64 / inner_height as f64);
+                            let value =
+                                bar.min as f64 + ratio * (bar.max.saturating_sub(bar.min) as f64);
+                            return MouseAction::SetBar(
+                                value.round().clamp(bar.min as f64, bar.max as f64) as u32,
+                            );
+                        }
+                    }
+                }
+                Some(MonitorControlType::Radio(radio)) => {
+                    let radio_inner = Rect {
+                        x: setting_rows[1].x + 1,
+                        y: setting_rows[1].y + 1,
+                        width: setting_rows[1].width.saturating_sub(2),
+                        height: setting_rows[1].height.saturating_sub(2),
+                    };
+                    if rect_contains(radio_inner, mouse.column, mouse.row) {
+                        let index = (mouse.row - radio_inner.y) as usize;
+                        if index < radio.radio_control_options.len() {
+                            return MouseAction::SelectRadio(index);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        return MouseAction::Focus(FocusPane::ControlSetting);
+    }
+
+    MouseAction::None
+}
+
+pub fn render(frame: &mut Frame, app: &AppState) {
+    let area = frame.area();
+    if area.width < 66 || area.height < 21 {
+        let msg = Paragraph::new(format!(
+            "Terminal too small ({}x{}). Minimum required: 66x21.",
+            area.width, area.height
+        ))
+        .alignment(Alignment::Center)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title("CtrlAltDisplay"),
+        );
+        frame.render_widget(msg, area);
+        return;
+    }
+
+    // Two-row outer layout: Row 1 (1 row high), Row 2 (minimum 20 rows)
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Length(1), Constraint::Min(20)])
+        .split(area);
+
+    render_header(frame, rows[0], app);
+
+    // Row 2: 3 columns, each minimum 22 characters wide
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Min(22),
+            Constraint::Min(22),
+            Constraint::Min(22),
+        ])
+        .split(rows[1]);
+
+    render_monitor_list(frame, cols[0], app);
+    render_control_list(frame, cols[1], app);
+    render_control_setting(frame, cols[2], app);
+}
+
+fn render_header(frame: &mut Frame, area: Rect, app: &AppState) {
+    let busy_tag = if app.busy { " [Working...]" } else { "" };
+    let revert_style = if app.can_revert() {
+        Style::default()
+            .fg(Color::Yellow)
+            .bg(Color::DarkGray)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::Gray).bg(Color::DarkGray)
+    };
+    let line = Line::from(vec![
+        Span::styled(
+            " CtrlAltDisplay ",
+            Style::default()
+                .fg(Color::Black)
+                .bg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!(" Build: {BUILD_DATE}{busy_tag}  "),
+            Style::default().fg(Color::White).bg(Color::DarkGray),
+        ),
+        Span::styled(
+            " [R] Refresh ",
+            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
+        ),
+        Span::styled(" [V] Revert ", revert_style),
+        Span::styled(
+            " [Q] Exit ",
+            Style::default().fg(Color::Yellow).bg(Color::DarkGray),
+        ),
+        Span::styled(
+            format!(" | {}", app.status_msg),
+            Style::default().fg(Color::Gray).bg(Color::DarkGray),
+        ),
+    ]);
+    let bar = Paragraph::new(line).style(Style::default().bg(Color::DarkGray));
+    frame.render_widget(bar, area);
+}
+
+fn pane_border_style(active: bool) -> Style {
+    if active {
+        Style::default().fg(Color::Cyan)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    }
+}
+
+fn render_monitor_list(frame: &mut Frame, area: Rect, app: &AppState) {
+    let active = app.focus == FocusPane::MonitorList;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(pane_border_style(active))
+        .title("1 · Monitors");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let items: Vec<ListItem> = app
+        .monitors
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let marker = if i == app.selected_monitor {
+                "▸ "
+            } else {
+                "  "
+            };
+            let lines = vec![
+                Line::from(Span::styled(
+                    format!("{marker}{}", m.name),
+                    Style::default().add_modifier(Modifier::BOLD),
+                )),
+                Line::from(Span::styled(
+                    format!("  {} · {}", m.pnp_id, m.comm_method),
+                    Style::default().fg(Color::Gray),
+                )),
+            ];
+            ListItem::new(lines)
+        })
+        .collect();
+
+    let mut state = ListState::default();
+    if !app.monitors.is_empty() {
+        state.select(Some(app.selected_monitor));
+    }
+
+    let list = List::new(items).highlight_style(Style::default().bg(Color::Blue).fg(Color::White));
+    frame.render_stateful_widget(list, inner, &mut state);
+}
+
+fn render_control_list(frame: &mut Frame, area: Rect, app: &AppState) {
+    let active = app.focus == FocusPane::ControlList;
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .border_style(pane_border_style(active))
+        .title("2 · Controls");
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    let items: Vec<ListItem> = app
+        .controls
+        .iter()
+        .map(|c| {
+            let mod_flag = if c.modified { " *" } else { "" };
+            ListItem::new(format!("{}{mod_flag}", c.name))
+        })
+        .collect();
+
+    let mut state = ListState::default();
+    if !app.controls.is_empty() {
+        state.select(Some(app.selected_control));
+    }
+
+    let list = List::new(items).highlight_style(
+        Style::default()
+            .bg(Color::Blue)
+            .fg(Color::White)
+            .add_modifier(Modifier::BOLD),
+    );
+    frame.render_stateful_widget(list, inner, &mut state);
+}
+
+fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
+    let active = app.focus == FocusPane::ControlSetting;
+    let outer = Block::default()
+        .borders(Borders::ALL)
+        .border_style(pane_border_style(active))
+        .title("3 · Control Setting");
+    let inner = outer.inner(area);
+    frame.render_widget(outer, area);
+
+    // Separated into 4 rows:
+    // Row 1: Name of Control
+    // Row 2: Control itself (Bar or Radio)
+    // Row 3: Control description
+    // Row 4: Reset, Apply buttons
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(2),
+            Constraint::Min(8),
+            Constraint::Length(5),
+            Constraint::Length(3),
+        ])
+        .split(inner);
+
+    let Some(ctrl) = app.current_control() else {
+        frame.render_widget(Paragraph::new("No control selected."), rows[1]);
+        return;
+    };
+
+    // Row 1: Control Name
+    let mod_badge = if ctrl.modified { " [Modified]" } else { "" };
+    let title = Paragraph::new(Line::from(vec![
+        Span::styled(
+            &ctrl.name,
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(mod_badge, Style::default().fg(Color::Yellow)),
+    ]));
+    frame.render_widget(title, rows[0]);
+
+    // Row 2: Control Widget
+    match &ctrl.control {
+        None => {
+            let info_text = if let Some(m) = app.current_monitor() {
+                format!(
+                    "Model: {}\nMfr:   {}\nPnP:   {}\nGDI:   {}\nComm:  {}",
+                    m.name, m.manufacturer, m.pnp_id, m.gdi_device_name, m.comm_method
+                )
+            } else {
+                "Read-only monitor information.".to_string()
+            };
+            let info = Paragraph::new(info_text).wrap(Wrap { trim: true });
+            frame.render_widget(info, rows[1]);
+        }
+        Some(MonitorControlType::Bar(bar)) => {
+            let bar_cols = Layout::default()
+                .direction(Direction::Horizontal)
+                .constraints([Constraint::Length(7), Constraint::Min(13)])
+                .split(rows[1]);
+
+            let bar_block = Block::default().borders(Borders::ALL);
+            let bar_inner = bar_block.inner(bar_cols[0]);
+            frame.render_widget(bar_block, bar_cols[0]);
+
+            let span = (bar.max.saturating_sub(bar.min)).max(1) as f64;
+            let ratio = ((ctrl.val.saturating_sub(bar.min)) as f64 / span).clamp(0.0, 1.0);
+            let bar_lines =
+                vertical_bar_lines(ratio, bar_inner.width as usize, bar_inner.height as usize);
+            frame.render_widget(Paragraph::new(bar_lines), bar_inner);
+
+            let info_rows = Layout::default()
+                .direction(Direction::Vertical)
+                .constraints([
+                    Constraint::Length(1),
+                    Constraint::Min(4),
+                    Constraint::Length(1),
+                ])
+                .split(bar_cols[1]);
+
+            frame.render_widget(
+                Paragraph::new(format!(" Max: {}", bar.max))
+                    .style(Style::default().fg(Color::Gray)),
+                info_rows[0],
+            );
+            frame.render_widget(
+                Paragraph::new(vec![
+                    Line::from(Span::styled(
+                        format!(" Val: {}", ctrl.val),
+                        Style::default()
+                            .fg(Color::Cyan)
+                            .add_modifier(Modifier::BOLD),
+                    )),
+                    Line::from(""),
+                    Line::from(" Up/Down"),
+                    Line::from(" -/+"),
+                    Line::from(" PgUp/PgDn"),
+                ])
+                .wrap(Wrap { trim: false }),
+                info_rows[1],
+            );
+            frame.render_widget(
+                Paragraph::new(format!(" Min: {}", bar.min))
+                    .style(Style::default().fg(Color::Gray)),
+                info_rows[2],
+            );
+        }
+        Some(MonitorControlType::Radio(radio)) => {
+            let items: Vec<ListItem> = radio
+                .radio_control_options
+                .iter()
+                .map(|opt| {
+                    let selected_mark = if opt.id == ctrl.val { "●" } else { "○" };
+                    ListItem::new(format!("{selected_mark} {} ({})", opt.name, opt.id))
+                })
+                .collect();
+            let mut state = ListState::default();
+            if !radio.radio_control_options.is_empty() {
+                state.select(Some(app.radio_cursor));
+            }
+            let list = List::new(items)
+                .block(
+                    Block::default()
+                        .borders(Borders::ALL)
+                        .title("Options (Up/Down)"),
+                )
+                .highlight_style(Style::default().bg(Color::Blue).fg(Color::White));
+            frame.render_stateful_widget(list, rows[1], &mut state);
+        }
+    }
+
+    // Row 3: Control Description
+    let desc_text = match &ctrl.control {
+        None => ctrl.desc.clone(),
+        Some(MonitorControlType::Radio(radio)) => {
+            let custom = if radio.radio_control_options.iter().any(|o| o.id == ctrl.val) {
+                String::new()
+            } else {
+                format!(" | Current: {}", ctrl.val)
+            };
+            format!("{}\nOld Value: {}{custom}", ctrl.desc, ctrl.old_val)
+        }
+        Some(MonitorControlType::Bar(_)) => {
+            format!("{}\nOld Value: {}", ctrl.desc, ctrl.old_val)
+        }
+    };
+    let desc = Paragraph::new(desc_text)
+        .block(Block::default().borders(Borders::TOP))
+        .wrap(Wrap { trim: true });
+    frame.render_widget(desc, rows[2]);
+
+    // Row 4: Reset & Apply buttons
+    let btn_cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
+        .split(rows[3]);
+
+    let reset_style = if ctrl.modified {
+        Style::default()
+            .fg(Color::Yellow)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+    let apply_style = if ctrl.modified {
+        Style::default()
+            .fg(Color::Green)
+            .add_modifier(Modifier::BOLD)
+    } else {
+        Style::default().fg(Color::DarkGray)
+    };
+
+    let reset_label = if btn_cols[0].width >= 11 {
+        "[Z] Reset"
+    } else {
+        "[Z]Reset"
+    };
+    let apply_label = if btn_cols[1].width >= 15 {
+        "[Enter] Apply"
+    } else {
+        "[↵]Apply"
+    };
+
+    let reset_btn = Paragraph::new(reset_label)
+        .alignment(Alignment::Center)
+        .style(reset_style)
+        .block(Block::default().borders(Borders::ALL));
+    let apply_btn = Paragraph::new(apply_label)
+        .alignment(Alignment::Center)
+        .style(apply_style)
+        .block(Block::default().borders(Borders::ALL));
+
+    frame.render_widget(reset_btn, btn_cols[0]);
+    frame.render_widget(apply_btn, btn_cols[1]);
+}
+
+const BAR_LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+
+fn vertical_bar_lines(ratio: f64, width: usize, height: usize) -> Vec<Line<'static>> {
+    if width == 0 || height == 0 {
+        return Vec::new();
+    }
+    let total_eighths = (ratio.clamp(0.0, 1.0) * (height * 8) as f64).round() as usize;
+    let style = Style::default().fg(Color::Cyan).bg(Color::DarkGray);
+    (0..height)
+        .map(|row_from_top| {
+            let row_from_bottom = height - 1 - row_from_top;
+            let eighths = total_eighths.saturating_sub(row_from_bottom * 8).min(8);
+            let text = String::from(BAR_LEVELS[eighths]).repeat(width);
+            Line::from(Span::styled(text, style))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vertical_bar_fills_from_bottom_to_top() {
+        let empty = vertical_bar_lines(0.0, 3, 4);
+        assert_eq!(empty.len(), 4);
+        assert!(empty.iter().all(|l| l.to_string() == "   "));
+
+        let half = vertical_bar_lines(0.5, 3, 4);
+        assert_eq!(half[0].to_string(), "   ");
+        assert_eq!(half[1].to_string(), "   ");
+        assert_eq!(half[2].to_string(), "███");
+        assert_eq!(half[3].to_string(), "███");
+
+        let partial = vertical_bar_lines(0.25, 2, 2);
+        assert_eq!(partial[0].to_string(), "  ");
+        assert_eq!(partial[1].to_string(), "▄▄");
+
+        let full = vertical_bar_lines(1.0, 2, 3);
+        assert!(full.iter().all(|l| l.to_string() == "██"));
+    }
+}

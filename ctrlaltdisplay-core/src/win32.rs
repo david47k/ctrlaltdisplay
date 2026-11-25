@@ -1,0 +1,587 @@
+use std::collections::{BTreeSet, HashMap};
+use std::ffi::OsString;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
+
+use windows::core::PCWSTR;
+use windows::Win32::Devices::Display::{
+    DestroyPhysicalMonitor, DisplayConfigGetDeviceInfo, GetDisplayConfigBufferSizes,
+    GetNumberOfPhysicalMonitorsFromHMONITOR, GetPhysicalMonitorsFromHMONITOR,
+    GetVCPFeatureAndVCPFeatureReply, QueryDisplayConfig, SetVCPFeature,
+    DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+    DISPLAYCONFIG_DEVICE_INFO_HEADER, DISPLAYCONFIG_MODE_INFO, DISPLAYCONFIG_PATH_INFO,
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME, DISPLAYCONFIG_TARGET_DEVICE_NAME, MC_VCP_CODE_TYPE,
+    PHYSICAL_MONITOR, QDC_ONLY_ACTIVE_PATHS,
+};
+use windows::Win32::Foundation::{BOOL, ERROR_SUCCESS, HANDLE, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    ChangeDisplaySettingsExW, EnumDisplayMonitors, EnumDisplaySettingsExW, GetMonitorInfoW,
+    CDS_UPDATEREGISTRY, DEVMODEW, DISP_CHANGE_BADMODE, DISP_CHANGE_SUCCESSFUL, DM_DISPLAYFREQUENCY,
+    DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, ENUM_DISPLAY_SETTINGS_FLAGS,
+    ENUM_DISPLAY_SETTINGS_MODE, HDC, HMONITOR, MONITORINFOEXW,
+};
+
+use crate::db::{default_standard_vcps, MonitorDatabase};
+use crate::error::MonitorError;
+use crate::types::{
+    Monitor, MonitorControl, MonitorControlRadio, MonitorControlType, RadioControlOption,
+    CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+};
+
+struct PhysicalMonitorGuard {
+    monitors: Vec<PHYSICAL_MONITOR>,
+}
+
+impl PhysicalMonitorGuard {
+    fn from_hmonitor(hmon: HMONITOR) -> Result<Self, MonitorError> {
+        let mut count: u32 = 0;
+        unsafe {
+            GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut count).map_err(|e| {
+                MonitorError::Win32 {
+                    api: "GetNumberOfPhysicalMonitorsFromHMONITOR",
+                    message: e.to_string(),
+                }
+            })?;
+        }
+        let mut monitors = vec![PHYSICAL_MONITOR::default(); count as usize];
+        if count > 0 {
+            unsafe {
+                GetPhysicalMonitorsFromHMONITOR(hmon, &mut monitors).map_err(|e| {
+                    MonitorError::Win32 {
+                        api: "GetPhysicalMonitorsFromHMONITOR",
+                        message: e.to_string(),
+                    }
+                })?;
+            }
+        }
+        Ok(Self { monitors })
+    }
+
+    fn handle_at(&self, idx: usize) -> Option<HANDLE> {
+        self.monitors.get(idx).map(|m| m.hPhysicalMonitor)
+    }
+}
+
+impl Drop for PhysicalMonitorGuard {
+    fn drop(&mut self) {
+        for pm in &self.monitors {
+            unsafe {
+                let _ = DestroyPhysicalMonitor(pm.hPhysicalMonitor);
+            }
+        }
+    }
+}
+
+pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
+    let mut hmonitors: Vec<HMONITOR> = Vec::new();
+    unsafe extern "system" fn enum_proc(
+        hmon: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let vec = &mut *(lparam.0 as *mut Vec<HMONITOR>);
+        vec.push(hmon);
+        BOOL(1)
+    }
+
+    unsafe {
+        let ok = EnumDisplayMonitors(
+            HDC::default(),
+            None,
+            Some(enum_proc),
+            LPARAM(&mut hmonitors as *mut Vec<HMONITOR> as isize),
+        );
+        if !ok.as_bool() {
+            return Err(MonitorError::Win32 {
+                api: "EnumDisplayMonitors",
+                message: "failed to enumerate display monitors".into(),
+            });
+        }
+    }
+
+    let ccd_targets = query_ccd_target_names().unwrap_or_default();
+    let db = MonitorDatabase::load()?;
+    let mut result = Vec::new();
+
+    for hmon in hmonitors {
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        unsafe {
+            if !GetMonitorInfoW(hmon, &mut info as *mut _ as *mut _).as_bool() {
+                continue;
+            }
+        }
+        let gdi_device_name = utf16_to_string(&info.szDevice);
+        let targets_for_gdi = ccd_targets.get(&gdi_device_name);
+
+        match PhysicalMonitorGuard::from_hmonitor(hmon) {
+            Ok(guard) if !guard.monitors.is_empty() => {
+                for (phys_idx, pm) in guard.monitors.iter().enumerate() {
+                    let desc_buf = pm.szPhysicalMonitorDescription;
+                    let fallback_desc = utf16_to_string(&desc_buf);
+                    let (pnp_id, friendly_name) = targets_for_gdi
+                        .and_then(|v| v.get(phys_idx).or_else(|| v.first()))
+                        .cloned()
+                        .unwrap_or_else(|| ("GENERIC".to_string(), fallback_desc.clone()));
+
+                    let profile = db.get(&pnp_id);
+                    let name = profile
+                        .map(|p| p.model_name.clone())
+                        .or_else(|| (!friendly_name.is_empty()).then_some(friendly_name))
+                        .or_else(|| (!fallback_desc.is_empty()).then_some(fallback_desc))
+                        .unwrap_or_else(|| gdi_device_name.clone());
+                    let manufacturer = profile
+                        .map(|p| p.manufacturer.clone())
+                        .unwrap_or_else(|| pnp_id.chars().take(3).collect());
+                    let comm_method = profile
+                        .map(|p| p.comm_method.clone())
+                        .unwrap_or_else(|| "DDC/CI (HL)".into());
+
+                    result.push(Monitor {
+                        id: format!("{gdi_device_name}#{pnp_id}#{phys_idx}"),
+                        pnp_id,
+                        name,
+                        gdi_device_name: gdi_device_name.clone(),
+                        comm_method,
+                        manufacturer,
+                        physical_index: phys_idx,
+                        hmonitor_raw: hmon.0 as isize,
+                    });
+                }
+            }
+            _ => {
+                let (pnp_id, friendly_name) = targets_for_gdi
+                    .and_then(|v| v.first())
+                    .cloned()
+                    .unwrap_or_else(|| ("GENERIC".to_string(), gdi_device_name.clone()));
+
+                let profile = db.get(&pnp_id);
+                let name = profile
+                    .map(|p| p.model_name.clone())
+                    .or_else(|| (!friendly_name.is_empty()).then_some(friendly_name))
+                    .unwrap_or_else(|| gdi_device_name.clone());
+                let manufacturer = profile
+                    .map(|p| p.manufacturer.clone())
+                    .unwrap_or_else(|| pnp_id.chars().take(3).collect());
+
+                result.push(Monitor {
+                    id: format!("{gdi_device_name}#{pnp_id}#0"),
+                    pnp_id,
+                    name,
+                    gdi_device_name: gdi_device_name.clone(),
+                    comm_method: "GDI Only".into(),
+                    manufacturer,
+                    physical_index: 0,
+                    hmonitor_raw: hmon.0 as isize,
+                });
+            }
+        }
+    }
+
+    Ok(result)
+}
+
+pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorError> {
+    let db = MonitorDatabase::load()?;
+
+    let mut controls = Vec::new();
+
+    // 1. Information (type: none)
+    controls.push(MonitorControl {
+        name: "Information".into(),
+        desc: format!(
+            "Model: {} | PnP ID: {} | Device: {} | Comm: {}",
+            monitor.name, monitor.pnp_id, monitor.gdi_device_name, monitor.comm_method
+        ),
+        id: CTRL_ID_INFORMATION,
+        old_val: 0,
+        val: 0,
+        modified: false,
+        control: None,
+    });
+
+    // 2. Windows DisplayConfig/GDI Resolution & Refresh Rate
+    let (res_ctrl, hz_ctrl) = build_display_mode_controls(&monitor.gdi_device_name)?;
+    controls.push(res_ctrl);
+    controls.push(hz_ctrl);
+
+    // 3. DDC/CI VCP controls from PnP DB (or standard fallback)
+    if monitor.comm_method != "GDI Only" {
+        let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
+        if let Ok(guard) = PhysicalMonitorGuard::from_hmonitor(hmon) {
+            if let Some(handle) = guard.handle_at(monitor.physical_index) {
+                let defs = db
+                    .get(&monitor.pnp_id)
+                    .map(|p| p.controls.clone())
+                    .unwrap_or_else(default_standard_vcps);
+
+                for def in defs {
+                    if let Ok((cur, max)) = read_vcp(handle, def.vcp as u8) {
+                        let effective_max = if max == 0 {
+                            cur.max(100)
+                        } else {
+                            max.max(cur)
+                        };
+                        let ctrl_type = def.to_control_type(0, effective_max);
+                        controls.push(MonitorControl {
+                            name: def.name,
+                            desc: def.desc,
+                            id: def.vcp,
+                            old_val: cur,
+                            val: cur,
+                            modified: false,
+                            control: Some(ctrl_type),
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(controls)
+}
+
+pub fn refresh_control(
+    monitor: &Monitor,
+    control: &MonitorControl,
+) -> Result<MonitorControl, MonitorError> {
+    let mut updated = control.clone();
+    match control.id {
+        CTRL_ID_INFORMATION => Ok(updated),
+        CTRL_ID_RESOLUTION | CTRL_ID_REFRESH_RATE => {
+            let (res_ctrl, hz_ctrl) = build_display_mode_controls(&monitor.gdi_device_name)?;
+            Ok(if control.id == CTRL_ID_RESOLUTION {
+                res_ctrl
+            } else {
+                hz_ctrl
+            })
+        }
+        vcp => {
+            let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
+            let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
+            let handle = guard
+                .handle_at(monitor.physical_index)
+                .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
+            let (cur, _max) = read_vcp(handle, vcp as u8)?;
+            updated.old_val = cur;
+            updated.val = cur;
+            updated.modified = false;
+            Ok(updated)
+        }
+    }
+}
+
+pub fn apply_control(
+    monitor: &Monitor,
+    control: &MonitorControl,
+    val: u32,
+) -> Result<(), MonitorError> {
+    match control.id {
+        CTRL_ID_INFORMATION => Ok(()),
+        CTRL_ID_RESOLUTION => {
+            let w = val >> 16;
+            let h = val & 0xFFFF;
+            apply_display_mode(&monitor.gdi_device_name, Some((w, h)), None)
+        }
+        CTRL_ID_REFRESH_RATE => apply_display_mode(&monitor.gdi_device_name, None, Some(val)),
+        vcp => {
+            let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
+            let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
+            let handle = guard
+                .handle_at(monitor.physical_index)
+                .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
+            unsafe {
+                let ok = SetVCPFeature(handle, vcp as u8, val);
+                if ok == 0 {
+                    return Err(MonitorError::Win32 {
+                        api: "SetVCPFeature",
+                        message: format!("failed to write VCP {vcp:#04x} = {val}"),
+                    });
+                }
+            }
+            Ok(())
+        }
+    }
+}
+
+fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {
+    let mut vcp_type = MC_VCP_CODE_TYPE::default();
+    let mut current = 0u32;
+    let mut maximum = 0u32;
+    unsafe {
+        let ok = GetVCPFeatureAndVCPFeatureReply(
+            handle,
+            code,
+            Some(&mut vcp_type),
+            &mut current,
+            Some(&mut maximum),
+        );
+        if ok == 0 {
+            return Err(MonitorError::UnsupportedControl(code as u32));
+        }
+    }
+    Ok((current, maximum))
+}
+
+fn build_display_mode_controls(
+    gdi_device_name: &str,
+) -> Result<(MonitorControl, MonitorControl), MonitorError> {
+    let device_wide = to_wide(gdi_device_name);
+    let mut current_dm = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+
+    unsafe {
+        if !EnumDisplaySettingsExW(
+            PCWSTR(device_wide.as_ptr()),
+            ENUM_CURRENT_SETTINGS,
+            &mut current_dm,
+            ENUM_DISPLAY_SETTINGS_FLAGS::default(),
+        )
+        .as_bool()
+        {
+            return Err(MonitorError::Win32 {
+                api: "EnumDisplaySettingsExW",
+                message: format!("failed to read current mode for {gdi_device_name}"),
+            });
+        }
+    }
+
+    let cur_res_id = (current_dm.dmPelsWidth << 16) | (current_dm.dmPelsHeight & 0xFFFF);
+    let cur_hz = current_dm.dmDisplayFrequency;
+
+    let mut resolutions = BTreeSet::new();
+    let mut refresh_rates = BTreeSet::new();
+    let mut mode_idx = 0u32;
+
+    loop {
+        let mut dm = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+            ..Default::default()
+        };
+        let ok = unsafe {
+            EnumDisplaySettingsExW(
+                PCWSTR(device_wide.as_ptr()),
+                ENUM_DISPLAY_SETTINGS_MODE(mode_idx),
+                &mut dm,
+                ENUM_DISPLAY_SETTINGS_FLAGS::default(),
+            )
+            .as_bool()
+        };
+        if !ok {
+            break;
+        }
+        mode_idx += 1;
+        if dm.dmPelsWidth == 0 || dm.dmPelsHeight == 0 || dm.dmDisplayFrequency == 0 {
+            continue;
+        }
+        if current_dm.dmBitsPerPel > 0 && dm.dmBitsPerPel != current_dm.dmBitsPerPel {
+            continue;
+        }
+        resolutions.insert((dm.dmPelsWidth, dm.dmPelsHeight));
+        if dm.dmPelsWidth == current_dm.dmPelsWidth && dm.dmPelsHeight == current_dm.dmPelsHeight {
+            refresh_rates.insert(dm.dmDisplayFrequency);
+        }
+    }
+
+    let res_options = resolutions
+        .into_iter()
+        .map(|(w, h)| RadioControlOption {
+            name: format!("{w} x {h}"),
+            id: (w << 16) | (h & 0xFFFF),
+        })
+        .collect();
+
+    let hz_options = refresh_rates
+        .into_iter()
+        .map(|hz| RadioControlOption {
+            name: format!("{hz} Hz"),
+            id: hz,
+        })
+        .collect();
+
+    let res_ctrl = MonitorControl {
+        name: "Resolution".into(),
+        desc: "Sets desktop resolution via Windows EnumDisplaySettingsExW / ChangeDisplaySettingsExW.".into(),
+        id: CTRL_ID_RESOLUTION,
+        old_val: cur_res_id,
+        val: cur_res_id,
+        modified: false,
+        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            radio_control_options: res_options,
+        })),
+    };
+
+    let hz_ctrl = MonitorControl {
+        name: "Refresh Rate".into(),
+        desc: "Sets active refresh rate (Hz) for the current resolution via Windows GDI.".into(),
+        id: CTRL_ID_REFRESH_RATE,
+        old_val: cur_hz,
+        val: cur_hz,
+        modified: false,
+        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            radio_control_options: hz_options,
+        })),
+    };
+
+    Ok((res_ctrl, hz_ctrl))
+}
+
+fn apply_display_mode(
+    gdi_device_name: &str,
+    resolution: Option<(u32, u32)>,
+    refresh_hz: Option<u32>,
+) -> Result<(), MonitorError> {
+    let device_wide = to_wide(gdi_device_name);
+    let mut dm = DEVMODEW {
+        dmSize: std::mem::size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+
+    unsafe {
+        if !EnumDisplaySettingsExW(
+            PCWSTR(device_wide.as_ptr()),
+            ENUM_CURRENT_SETTINGS,
+            &mut dm,
+            ENUM_DISPLAY_SETTINGS_FLAGS::default(),
+        )
+        .as_bool()
+        {
+            return Err(MonitorError::Win32 {
+                api: "EnumDisplaySettingsExW",
+                message: "failed to read current mode".into(),
+            });
+        }
+    }
+
+    if let Some((w, h)) = resolution {
+        dm.dmPelsWidth = w;
+        dm.dmPelsHeight = h;
+        dm.dmFields |= DM_PELSWIDTH | DM_PELSHEIGHT;
+    }
+    if let Some(hz) = refresh_hz {
+        dm.dmDisplayFrequency = hz;
+        dm.dmFields |= DM_DISPLAYFREQUENCY;
+    }
+
+    let mut status = unsafe {
+        ChangeDisplaySettingsExW(
+            PCWSTR(device_wide.as_ptr()),
+            Some(&dm),
+            None,
+            CDS_UPDATEREGISTRY,
+            None,
+        )
+    };
+    if status == DISP_CHANGE_BADMODE && resolution.is_some() && refresh_hz.is_none() {
+        dm.dmFields &= !DM_DISPLAYFREQUENCY;
+        dm.dmDisplayFrequency = 0;
+        status = unsafe {
+            ChangeDisplaySettingsExW(
+                PCWSTR(device_wide.as_ptr()),
+                Some(&dm),
+                None,
+                CDS_UPDATEREGISTRY,
+                None,
+            )
+        };
+    }
+    if status != DISP_CHANGE_SUCCESSFUL {
+        return Err(MonitorError::DisplayModeFailed(status.0));
+    }
+    Ok(())
+}
+
+fn query_ccd_target_names() -> Result<HashMap<String, Vec<(String, String)>>, MonitorError> {
+    let mut num_paths = 0u32;
+    let mut num_modes = 0u32;
+    unsafe {
+        let err = GetDisplayConfigBufferSizes(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut num_paths,
+            &mut num_modes,
+        );
+        if err != ERROR_SUCCESS {
+            return Err(MonitorError::Win32 {
+                api: "GetDisplayConfigBufferSizes",
+                message: format!("error {}", err.0),
+            });
+        }
+    }
+
+    let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); num_paths as usize];
+    let mut modes = vec![DISPLAYCONFIG_MODE_INFO::default(); num_modes as usize];
+    unsafe {
+        let err = QueryDisplayConfig(
+            QDC_ONLY_ACTIVE_PATHS,
+            &mut num_paths,
+            paths.as_mut_ptr(),
+            &mut num_modes,
+            modes.as_mut_ptr(),
+            None,
+        );
+        if err != ERROR_SUCCESS {
+            return Err(MonitorError::Win32 {
+                api: "QueryDisplayConfig",
+                message: format!("error {}", err.0),
+            });
+        }
+    }
+
+    let mut out: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for path in paths.iter().take(num_paths as usize) {
+        let mut source_name = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+                size: std::mem::size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+                adapterId: path.sourceInfo.adapterId,
+                id: path.sourceInfo.id,
+            },
+            ..Default::default()
+        };
+        let src_err = unsafe { DisplayConfigGetDeviceInfo(&mut source_name.header) };
+        if src_err != ERROR_SUCCESS.0 as i32 {
+            continue;
+        }
+        let gdi_name = utf16_to_string(&source_name.viewGdiDeviceName);
+
+        let mut target_name = DISPLAYCONFIG_TARGET_DEVICE_NAME {
+            header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
+                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                size: std::mem::size_of::<DISPLAYCONFIG_TARGET_DEVICE_NAME>() as u32,
+                adapterId: path.targetInfo.adapterId,
+                id: path.targetInfo.id,
+            },
+            ..Default::default()
+        };
+        let err = unsafe { DisplayConfigGetDeviceInfo(&mut target_name.header) };
+        if err == ERROR_SUCCESS.0 as i32 {
+            let friendly = utf16_to_string(&target_name.monitorFriendlyDeviceName);
+            let dev_path = utf16_to_string(&target_name.monitorDevicePath);
+            let pnp = extract_pnp_id(&dev_path).unwrap_or_else(|| "GENERIC".into());
+            out.entry(gdi_name).or_default().push((pnp, friendly));
+        }
+    }
+    Ok(out)
+}
+
+fn extract_pnp_id(device_path: &str) -> Option<String> {
+    // Device paths look like: \\?\DISPLAY#LEN67C5#5&...
+    device_path
+        .split('#')
+        .nth(1)
+        .map(|s| s.trim().to_uppercase())
+        .filter(|s| !s.is_empty())
+}
+
+fn utf16_to_string(buf: &[u16]) -> String {
+    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    OsString::from_wide(&buf[..len])
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn to_wide(s: &str) -> Vec<u16> {
+    OsString::from(s).encode_wide().chain(Some(0)).collect()
+}

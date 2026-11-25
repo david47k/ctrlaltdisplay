@@ -1,0 +1,130 @@
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+use crate::db::MonitorDatabase;
+use crate::error::MonitorError;
+use crate::types::{
+    Monitor, MonitorControl, MonitorControlRadio, MonitorControlType, RadioControlOption,
+    CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
+};
+
+static MOCK_STATE: OnceLock<Mutex<HashMap<(String, u32), u32>>> = OnceLock::new();
+
+fn state() -> &'static Mutex<HashMap<(String, u32), u32>> {
+    MOCK_STATE.get_or_init(|| {
+        let mut map = HashMap::new();
+        map.insert(("DISPLAY1#LEN67C5".into(), 0x10), 75);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0x12), 50);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0x60), 15);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0x86), 2);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0x14), 1);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0xE0), 4);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0xEA), 0);
+        map.insert(("DISPLAY1#LEN67C5".into(), 0xEF), 0);
+        map.insert(("DISPLAY1#LEN67C5".into(), CTRL_ID_RESOLUTION), (2560 << 16) | 1440);
+        map.insert(("DISPLAY1#LEN67C5".into(), CTRL_ID_REFRESH_RATE), 180);
+        Mutex::new(map)
+    })
+}
+
+pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
+    Ok(vec![Monitor {
+        id: "DISPLAY1#LEN67C5".into(),
+        pnp_id: "LEN67C5".into(),
+        name: "Lenovo R27qe".into(),
+        gdi_device_name: r"\\.\DISPLAY1".into(),
+        comm_method: "DDC/CI (HL)".into(),
+        manufacturer: "Lenovo".into(),
+        physical_index: 0,
+        hmonitor_raw: 1,
+    }])
+}
+
+pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorError> {
+    let db = MonitorDatabase::load()?;
+    let guard = state().lock().expect("mock state poisoned");
+    let mut controls = vec![
+        MonitorControl {
+            name: "Information".into(),
+            desc: format!(
+                "Model: {} | PnP ID: {} | Comm: {}",
+                monitor.name, monitor.pnp_id, monitor.comm_method
+            ),
+            id: CTRL_ID_INFORMATION,
+            old_val: 0,
+            val: 0,
+            modified: false,
+            control: None,
+        },
+        MonitorControl {
+            name: "Resolution".into(),
+            desc: "Sets desktop resolution via Windows DisplayConfig/GDI.".into(),
+            id: CTRL_ID_RESOLUTION,
+            old_val: *guard.get(&(monitor.id.clone(), CTRL_ID_RESOLUTION)).unwrap_or(&((2560 << 16) | 1440)),
+            val: *guard.get(&(monitor.id.clone(), CTRL_ID_RESOLUTION)).unwrap_or(&((2560 << 16) | 1440)),
+            modified: false,
+            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                radio_control_options: vec![
+                    RadioControlOption { name: "2560 x 1440".into(), id: (2560 << 16) | 1440 },
+                    RadioControlOption { name: "1920 x 1080".into(), id: (1920 << 16) | 1080 },
+                ],
+            })),
+        },
+        MonitorControl {
+            name: "Refresh Rate".into(),
+            desc: "Sets active refresh rate (Hz).".into(),
+            id: CTRL_ID_REFRESH_RATE,
+            old_val: *guard.get(&(monitor.id.clone(), CTRL_ID_REFRESH_RATE)).unwrap_or(&180),
+            val: *guard.get(&(monitor.id.clone(), CTRL_ID_REFRESH_RATE)).unwrap_or(&180),
+            modified: false,
+            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                radio_control_options: vec![
+                    RadioControlOption { name: "60 Hz".into(), id: 60 },
+                    RadioControlOption { name: "120 Hz".into(), id: 120 },
+                    RadioControlOption { name: "180 Hz".into(), id: 180 },
+                ],
+            })),
+        },
+    ];
+
+    if let Some(profile) = db.get(&monitor.pnp_id) {
+        for def in &profile.controls {
+            let cur = *guard.get(&(monitor.id.clone(), def.vcp)).unwrap_or(&0);
+            controls.push(MonitorControl {
+                name: def.name.clone(),
+                desc: def.desc.clone(),
+                id: def.vcp,
+                old_val: cur,
+                val: cur,
+                modified: false,
+                control: Some(def.to_control_type(0, 100)),
+            });
+        }
+    }
+
+    Ok(controls)
+}
+
+pub fn refresh_control(
+    monitor: &Monitor,
+    control: &MonitorControl,
+) -> Result<MonitorControl, MonitorError> {
+    let guard = state().lock().expect("mock state poisoned");
+    let mut updated = control.clone();
+    if let Some(&cur) = guard.get(&(monitor.id.clone(), control.id)) {
+        updated.old_val = cur;
+        updated.val = cur;
+        updated.modified = false;
+    }
+    Ok(updated)
+}
+
+pub fn apply_control(
+    monitor: &Monitor,
+    control: &MonitorControl,
+    val: u32,
+) -> Result<(), MonitorError> {
+    let mut guard = state().lock().expect("mock state poisoned");
+    guard.insert((monitor.id.clone(), control.id), val);
+    Ok(())
+}
