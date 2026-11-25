@@ -391,7 +391,7 @@ fn render_monitor_list(frame: &mut Frame, area: Rect, app: &AppState) {
                     Style::default().add_modifier(Modifier::BOLD),
                 )),
                 Line::from(Span::styled(
-                    format!("  {} · {}", m.pnp_id, m.comm_method),
+                    format!("  {}", m.pnp_id),
                     Style::default().fg(Color::Gray),
                 )),
             ];
@@ -494,8 +494,8 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
         None => {
             let info_text = if let Some(m) = app.current_monitor() {
                 format!(
-                    "Model: {}\nMfr:   {}\nPnP:   {}\nGDI:   {}\nComm:  {}",
-                    m.name, m.manufacturer, m.pnp_id, m.gdi_device_name, m.comm_method
+                    "Model: {}\nMfr:   {}\nPnP:   {}\nGDI:   {}",
+                    m.name, m.manufacturer, m.pnp_id, m.gdi_device_name
                 )
             } else {
                 "Read-only monitor information.".to_string()
