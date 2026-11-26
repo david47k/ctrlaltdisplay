@@ -28,6 +28,7 @@ pub struct AppState {
 }
 
 impl AppState {
+    #![allow(unused)]
     pub fn new() -> Self {
         Self::new_with_debug(false)
     }
