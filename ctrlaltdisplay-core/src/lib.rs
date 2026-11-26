@@ -49,34 +49,6 @@ pub fn set_monitor_control(
     backend::apply_control(monitor, control, val)
 }
 
-// PascalCase aliases matching the original specification signatures.
-#[allow(non_snake_case)]
-pub fn GetMonitorList() -> Result<Vec<Monitor>, MonitorError> {
-    get_monitor_list()
-}
-
-#[allow(non_snake_case)]
-pub fn GetMonitorControls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorError> {
-    get_monitor_controls(monitor)
-}
-
-#[allow(non_snake_case)]
-pub fn RefreshMonitorControl(
-    monitor: &Monitor,
-    control: &MonitorControl,
-) -> Result<MonitorControl, MonitorError> {
-    refresh_monitor_control(monitor, control)
-}
-
-#[allow(non_snake_case)]
-pub fn SetMonitorControl(
-    monitor: &Monitor,
-    control: &MonitorControl,
-    val: u32,
-) -> Result<(), MonitorError> {
-    set_monitor_control(monitor, control, val)
-}
-
 fn validate_value(control: &MonitorControl, val: u32) -> Result<(), MonitorError> {
     if control.id == CTRL_ID_RESTORE_DEFAULTS
         && ![
