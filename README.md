@@ -1,6 +1,6 @@
 # CtrlAltDisplay
 
-Windows 11 Display/Monitor control program for Lenovo R27qe. Other monitors supported. Written in Rust. Made with AI.
+Windows 11 Display/Monitor control program for Lenovo R27qe. Other monitors have basic support, and can have advanced support with a custom config file. Written in Rust. Made with AI.
 
 ## Why
 
@@ -46,10 +46,10 @@ cargo run -p ctrlaltdisplay-tui --release
 
 ## Custom Monitor Profiles
 
-Embedded profiles live in `ctrlaltdisplay-core/data/monitors/` (including `LEN67C5.toml` for the Lenovo R27qe). You can add or override monitor profiles at runtime by placing `<PNP_ID>.toml` files in `%APPDATA%\CtrlAltDisplay\monitors\`. Set `vcp_write_delay_ms` in a profile to configure the delay after each successful VCP write (default: 50 ms).
+Embedded profiles live in `ctrlaltdisplay-core/data/monitors/` (including `LEN67C5.toml` for the Lenovo R27qe). You can add or override monitor profiles at runtime by placing `<PNP_ID>.toml` files in `%APPDATA%\CtrlAltDisplay\monitors\`. Set `vcp_write_delay_ms` in a profile to configure the delay after each control write (default: 200 ms).
 
 ## See Also
 
-NirSoft [Control My Monitor](https://www.nirsoft.net/utils/control_my_monitor.html)
+NirSoft [Control My Monitor](https://www.nirsoft.net/utils/control_my_monitor.html) - Alternative monitor control program, useful for finding VCP codes.
 
-Powertoys [Power Display](https://learn.microsoft.com/en-us/windows/powertoys/power-display)
+Powertoys [Power Display](https://learn.microsoft.com/en-us/windows/powertoys/power-display) - Basic VCP settings tool (e.g. Contrast, Brightness).
