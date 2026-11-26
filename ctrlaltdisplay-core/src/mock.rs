@@ -37,6 +37,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
         comm_method: "DDC/CI (HL)".into(),
         vcp_write_delay_ms: DEFAULT_VCP_WRITE_DELAY_MS,
         manufacturer: "Lenovo".into(),
+        serial_number: None,
         physical_index: 0,
         hmonitor_raw: 1,
     }])
@@ -48,10 +49,7 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
     let mut controls = vec![
         MonitorControl {
             name: "Information".into(),
-            desc: format!(
-                "Model: {} | PnP ID: {} | Comm: {}",
-                monitor.name, monitor.pnp_id, monitor.comm_method
-            ),
+            desc: "".into(),            // Information doesn't need a control description, as it is just a display of the monitor's properties.
             id: CTRL_ID_INFORMATION,
             old_val: 0,
             val: 0,

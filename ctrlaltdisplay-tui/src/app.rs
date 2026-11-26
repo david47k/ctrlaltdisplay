@@ -419,6 +419,7 @@ mod tests {
             comm_method: "DDC/CI (HL)".into(),
             vcp_write_delay_ms: ctrlaltdisplay_core::DEFAULT_VCP_WRITE_DELAY_MS,
             manufacturer: "Lenovo".into(),
+            serial_number: None,
             physical_index: 0,
             hmonitor_raw: 1,
         });
@@ -468,6 +469,7 @@ mod tests {
             comm_method: "DDC/CI (HL)".into(),
             vcp_write_delay_ms: ctrlaltdisplay_core::DEFAULT_VCP_WRITE_DELAY_MS,
             manufacturer: "Lenovo".into(),
+            serial_number: None,
             physical_index: 0,
             hmonitor_raw: 1,
         });
@@ -517,6 +519,7 @@ mod tests {
             comm_method: "DDC/CI (HL)".into(),
             vcp_write_delay_ms: ctrlaltdisplay_core::DEFAULT_VCP_WRITE_DELAY_MS,
             manufacturer: "Lenovo".into(),
+            serial_number: None,
             physical_index: 0,
             hmonitor_raw: 1,
         }

@@ -20,6 +20,9 @@ use windows::Win32::Graphics::Gdi::{
     DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, ENUM_DISPLAY_SETTINGS_FLAGS,
     ENUM_DISPLAY_SETTINGS_MODE, HDC, HMONITOR, MONITORINFOEXW,
 };
+use windows::Win32::System::Registry::{
+    RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY,
+};
 
 use crate::db::{default_standard_vcps, MonitorDatabase};
 use crate::error::MonitorError;
@@ -121,10 +124,10 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                 for (phys_idx, pm) in guard.monitors.iter().enumerate() {
                     let desc_buf = pm.szPhysicalMonitorDescription;
                     let fallback_desc = utf16_to_string(&desc_buf);
-                    let (pnp_id, friendly_name) = targets_for_gdi
+                    let (pnp_id, friendly_name, serial_number) = targets_for_gdi
                         .and_then(|v| v.get(phys_idx).or_else(|| v.first()))
                         .cloned()
-                        .unwrap_or_else(|| ("GENERIC".to_string(), fallback_desc.clone()));
+                        .unwrap_or_else(|| ("GENERIC".to_string(), fallback_desc.clone(), None));
 
                     let profile = db.get(&pnp_id);
                     let name = profile
@@ -150,16 +153,17 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                         comm_method,
                         vcp_write_delay_ms,
                         manufacturer,
+                        serial_number,
                         physical_index: phys_idx,
                         hmonitor_raw: hmon.0 as isize,
                     });
                 }
             }
             _ => {
-                let (pnp_id, friendly_name) = targets_for_gdi
+                let (pnp_id, friendly_name, serial_number) = targets_for_gdi
                     .and_then(|v| v.first())
                     .cloned()
-                    .unwrap_or_else(|| ("GENERIC".to_string(), gdi_device_name.clone()));
+                    .unwrap_or_else(|| ("GENERIC".to_string(), gdi_device_name.clone(), None));
 
                 let profile = db.get(&pnp_id);
                 let name = profile
@@ -181,6 +185,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                     comm_method: "GDI Only".into(),
                     vcp_write_delay_ms,
                     manufacturer,
+                    serial_number,
                     physical_index: 0,
                     hmonitor_raw: hmon.0 as isize,
                 });
@@ -199,10 +204,7 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
     // 1. Information (type: none)
     controls.push(MonitorControl {
         name: "Information".into(),
-        desc: format!(
-            "Model: {} | PnP ID: {} | Device: {} | Comm: {}",
-            monitor.name, monitor.pnp_id, monitor.gdi_device_name, monitor.comm_method
-        ),
+        desc: "".into(),                // Information doesn't need a control description, as it is just a display of the monitor's properties.
         id: CTRL_ID_INFORMATION,
         old_val: 0,
         val: 0,
@@ -513,7 +515,10 @@ fn apply_display_mode(
     Ok(())
 }
 
-fn query_ccd_target_names() -> Result<HashMap<String, Vec<(String, String)>>, MonitorError> {
+fn query_ccd_target_names() -> Result<
+    HashMap<String, Vec<(String, String, Option<String>)>>,
+    MonitorError,
+> {
     let mut num_paths = 0u32;
     let mut num_modes = 0u32;
     unsafe {
@@ -549,7 +554,7 @@ fn query_ccd_target_names() -> Result<HashMap<String, Vec<(String, String)>>, Mo
         }
     }
 
-    let mut out: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    let mut out: HashMap<String, Vec<(String, String, Option<String>)>> = HashMap::new();
     for path in paths.iter().take(num_paths as usize) {
         let mut source_name = DISPLAYCONFIG_SOURCE_DEVICE_NAME {
             header: DISPLAYCONFIG_DEVICE_INFO_HEADER {
@@ -580,10 +585,85 @@ fn query_ccd_target_names() -> Result<HashMap<String, Vec<(String, String)>>, Mo
             let friendly = utf16_to_string(&target_name.monitorFriendlyDeviceName);
             let dev_path = utf16_to_string(&target_name.monitorDevicePath);
             let pnp = extract_pnp_id(&dev_path).unwrap_or_else(|| "GENERIC".into());
-            out.entry(gdi_name).or_default().push((pnp, friendly));
+            let serial_number = read_monitor_serial(&dev_path);
+            out.entry(gdi_name)
+                .or_default()
+                .push((pnp, friendly, serial_number));
         }
     }
     Ok(out)
+}
+
+fn read_monitor_serial(device_path: &str) -> Option<String> {
+    let mut parts = device_path.split('#');
+    parts.next()?;
+    let pnp_id = parts.next()?;
+    let instance_id = parts.next()?;
+    if pnp_id.is_empty() || instance_id.is_empty() {
+        return None;
+    }
+
+    let subkey = to_wide(&format!(
+        "SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\{pnp_id}\\{instance_id}\\Device Parameters"
+    ));
+    let value_name = to_wide("EDID");
+    let mut size = 0u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey.as_ptr()),
+            PCWSTR(value_name.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            None,
+            Some(&mut size),
+        )
+    };
+    if status != ERROR_SUCCESS || size < 128 {
+        return None;
+    }
+
+    let mut edid = vec![0u8; size as usize];
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            PCWSTR(subkey.as_ptr()),
+            PCWSTR(value_name.as_ptr()),
+            RRF_RT_REG_BINARY,
+            None,
+            Some(edid.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    if status != ERROR_SUCCESS {
+        return None;
+    }
+    edid.truncate(size as usize);
+    extract_edid_serial_number(&edid)
+}
+
+fn extract_edid_serial_number(edid: &[u8]) -> Option<String> {
+    if edid.len() < 128 {
+        return None;
+    }
+
+    for descriptor in edid[54..126].chunks_exact(18) {
+        if descriptor[..5] == [0, 0, 0, 0xff, 0] {
+            let serial = String::from_utf8_lossy(&descriptor[5..18])
+                .trim_matches(|character: char| character == '\0' || character.is_whitespace())
+                .to_string();
+            if !serial.is_empty() {
+                return Some(serial);
+            }
+        }
+    }
+
+    let serial = u32::from_le_bytes(edid[12..16].try_into().ok()?);
+    if serial == 0 || serial == u32::MAX {
+        None
+    } else {
+        Some(serial.to_string())
+    }
 }
 
 fn extract_pnp_id(device_path: &str) -> Option<String> {
@@ -604,4 +684,27 @@ fn utf16_to_string(buf: &[u16]) -> String {
 
 fn to_wide(s: &str) -> Vec<u16> {
     OsString::from(s).encode_wide().chain(Some(0)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_edid_serial_number;
+
+    #[test]
+    fn edid_serial_prefers_text_descriptor() {
+        let mut edid = [0; 128];
+        edid[12..16].copy_from_slice(&12345u32.to_le_bytes());
+        edid[57] = 0xff;
+        edid[59..65].copy_from_slice(b"ABC123");
+
+        assert_eq!(extract_edid_serial_number(&edid), Some("ABC123".into()));
+    }
+
+    #[test]
+    fn edid_serial_uses_numeric_field_when_no_text_descriptor_exists() {
+        let mut edid = [0; 128];
+        edid[12..16].copy_from_slice(&12345u32.to_le_bytes());
+
+        assert_eq!(extract_edid_serial_number(&edid), Some("12345".into()));
+    }
 }

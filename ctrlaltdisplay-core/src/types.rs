@@ -129,6 +129,9 @@ pub struct Monitor {
     pub vcp_write_delay_ms: u64,
     /// Manufacturer / PnP vendor code (e.g., "LEN").
     pub manufacturer: String,
+    /// Serial number read from the monitor's EDID, if available.
+    #[serde(default)]
+    pub serial_number: Option<String>,
     /// Physical monitor index on the HMONITOR (usually 0).
     pub physical_index: usize,
     /// Raw HMONITOR handle value (stored as isize for Send + Sync safety).

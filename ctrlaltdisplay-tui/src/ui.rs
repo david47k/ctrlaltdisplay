@@ -471,8 +471,12 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
         None => {
             let info_text = if let Some(m) = app.current_monitor() {
                 format!(
-                    "Model: {}\nMfr:   {}\nPnP:   {}\nGDI:   {}",
-                    m.name, m.manufacturer, m.pnp_id, m.gdi_device_name
+                    "Model:  {}\nMfr:    {}\nPnP:    {}\nGDI:    {}\nSerial: {}\n",
+                    m.name,
+                    m.manufacturer,
+                    m.pnp_id,
+                    m.gdi_device_name,
+                    m.serial_number.as_deref().unwrap_or("Unknown"),
                 )
             } else {
                 "Read-only monitor information.".to_string()
