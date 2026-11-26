@@ -26,5 +26,6 @@ windows = { version = "0.58", features = [
 ] }
 
 [profile.release]
-strip = true
-lto = true
+# optimisations only seem to save about 15% file size so leaving them off
+#strip = true
+#lto = true
