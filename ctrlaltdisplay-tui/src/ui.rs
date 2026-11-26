@@ -559,12 +559,17 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                 .radio_control_options
                 .iter()
                 .map(|opt| {
-                    let selected_mark = if opt.id == ctrl.val { "●" } else { "○" };
-                    if app.debug {
-                        ListItem::new(format!("{selected_mark} {} ({})", opt.name, opt.id))
+                    let label = if app.debug {
+                        format!("{} ({})", opt.name, opt.id)
                     } else {
-                        ListItem::new(format!("{selected_mark} {}", opt.name))
-                    }
+                        opt.name.clone()
+                    };
+                    let style = if opt.id == ctrl.old_val {
+                        Style::default().add_modifier(Modifier::BOLD)
+                    } else {
+                        Style::default()
+                    };
+                    ListItem::new(Line::from(Span::styled(label, style)))
                 })
                 .collect();
             let mut state = ListState::default();
