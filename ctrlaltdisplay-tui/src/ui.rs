@@ -56,17 +56,17 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             return MouseAction::None;
         }
         let mut x = rows[0].x;
-        let refresh_end = x + "[R] Refresh ".len() as u16;
+        let refresh_end = x + "Refresh [R] ".len() as u16;
         if mouse.column >= x && mouse.column < refresh_end {
             return MouseAction::Refresh;
         }
         x = refresh_end;
-        let revert_end = x + "[V] Revert ".len() as u16;
+        let revert_end = x + "Revert [V] ".len() as u16;
         if mouse.column >= x && mouse.column < revert_end {
             return MouseAction::Revert;
         }
         x = revert_end;
-        let quit_end = x + "[Q] Exit ".len() as u16;
+        let quit_end = x + "Exit [Q] ".len() as u16;
         if mouse.column >= x && mouse.column < quit_end {
             return MouseAction::Quit;
         }
@@ -322,12 +322,12 @@ fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
     };
     let line = Line::from(vec![
         Span::styled(
-            "[R] Refresh ",
+            "Refresh [R] ",
             Style::default().fg(Color::Yellow).bg(Color::DarkGray),
         ),
-        Span::styled("[V] Revert ", revert_style),
+        Span::styled("Revert [V] ", revert_style),
         Span::styled(
-            "[Q] Exit ",
+            "Exit [Q] ",
             Style::default().fg(Color::Yellow).bg(Color::DarkGray),
         ),
     ]);
@@ -608,9 +608,9 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     };
 
     let apply_label = if rows[3].width >= 15 {
-        "[Enter] Apply"
+        "Apply [Enter]"
     } else {
-        "[↵]Apply"
+        "Apply [↵]"
     };
 
     let apply_btn = Paragraph::new(apply_label)
