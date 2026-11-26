@@ -27,9 +27,8 @@ cargo run -p ctrlaltdisplay-tui --release
 - `Left` / `Right` or `Tab` / `Shift+Tab`: Move between Monitor Selection, Control Selection, and Control Setting columns
 - `Up` / `Down`: Select monitor, control, or radio option, or increase/decrease bar value
 - `PgUp` / `PgDown`: Increase or decrease bar value by 10
-- `Z`: Reset modified value back to original setting
-- `A`: Apply all pending control modifications
 - `Enter`: Select item and advance to next column (Columns 1–2), or apply modified value (Column 3)
+- Leaving the Control Setting column discards unapplied changes
 - `Restore Defaults`: Select a factory reset command in the control setting pane and apply it. These write-only monitor commands cannot be undone.
 - `R`: Refresh monitor list and controls
 - `V`: Revert all monitor controls to their initial loaded values, (useful if your monitor becomes unusable!)
@@ -41,8 +40,8 @@ cargo run -p ctrlaltdisplay-tui --release
 - Click a monitor or control to select it.
 - Click a pane border or content area to move focus.
 - Click radio options, the bar, or its drag target to change a setting.
-- Click `Apply All`, `Refresh`, `Revert`, or `Exit` in the footer.
-- Click `Reset` or `Apply` in the control setting pane.
+- Click `Refresh`, `Revert`, or `Exit` in the footer.
+- Click `Apply` in the control setting pane.
 - Scroll up or down over a list or setting to navigate or adjust its value.
 
 ## Custom Monitor Profiles

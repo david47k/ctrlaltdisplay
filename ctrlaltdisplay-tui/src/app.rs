@@ -74,34 +74,50 @@ impl AppState {
         self.radio_cursor = 0;
     }
 
+    pub fn set_focus(&mut self, focus: FocusPane) {
+        if self.focus == FocusPane::ControlSetting && focus != FocusPane::ControlSetting {
+            if let Some(ctrl) = self.current_control_mut() {
+                if ctrl.modified {
+                    ctrl.reset();
+                }
+            }
+            self.sync_radio_cursor();
+        }
+        self.focus = focus;
+    }
+
     pub fn cycle_focus_forward(&mut self) {
-        self.focus = match self.focus {
+        let focus = match self.focus {
             FocusPane::MonitorList => FocusPane::ControlList,
             FocusPane::ControlList => FocusPane::ControlSetting,
             FocusPane::ControlSetting => FocusPane::MonitorList,
         };
+        self.set_focus(focus);
     }
 
     pub fn cycle_focus_backward(&mut self) {
-        self.focus = match self.focus {
+        let focus = match self.focus {
             FocusPane::MonitorList => FocusPane::ControlSetting,
             FocusPane::ControlList => FocusPane::MonitorList,
             FocusPane::ControlSetting => FocusPane::ControlList,
         };
+        self.set_focus(focus);
     }
 
     pub fn move_focus_left(&mut self) {
-        self.focus = match self.focus {
+        let focus = match self.focus {
             FocusPane::MonitorList | FocusPane::ControlList => FocusPane::MonitorList,
             FocusPane::ControlSetting => FocusPane::ControlList,
         };
+        self.set_focus(focus);
     }
 
     pub fn move_focus_right(&mut self) {
-        self.focus = match self.focus {
+        let focus = match self.focus {
             FocusPane::MonitorList => FocusPane::ControlList,
             FocusPane::ControlList | FocusPane::ControlSetting => FocusPane::ControlSetting,
         };
+        self.set_focus(focus);
     }
 
     pub fn handle_escape(&mut self) {
@@ -169,26 +185,6 @@ impl AppState {
                 }
             }
         }
-    }
-
-    pub fn reset_current_control(&mut self) {
-        if let Some(ctrl) = self.current_control_mut() {
-            ctrl.reset();
-            self.status_msg = format!("Reset {} to {}", ctrl.name, ctrl.old_val);
-        }
-        self.sync_radio_cursor();
-    }
-
-    pub fn prepare_apply_all(&mut self) -> Option<(Monitor, Vec<(MonitorControl, u32)>)> {
-        let monitor = self.current_monitor()?.clone();
-        let pending: Vec<(MonitorControl, u32)> = self
-            .controls
-            .iter()
-            .filter(|ctrl| ctrl.modified)
-            .map(|ctrl| (ctrl.clone(), ctrl.val))
-            .collect();
-
-        (!pending.is_empty()).then_some((monitor, pending))
     }
 
     pub fn can_revert(&self) -> bool {
@@ -341,35 +337,6 @@ impl AppState {
                     self.busy = false;
                 }
             }
-            WorkerEvent::ControlsApplied {
-                monitor_id,
-                applied,
-                error,
-                reload_controls,
-            } => {
-                if self.current_monitor().map(|m| m.id.as_str()) == Some(monitor_id.as_str()) {
-                    for &(control_id, applied_val) in &applied {
-                        if let Some(slot) = self.controls.iter_mut().find(|c| c.id == control_id) {
-                            slot.val = applied_val;
-                            slot.mark_applied();
-                        }
-                    }
-                    self.sync_radio_cursor();
-                    if let Some(err) = error {
-                        self.busy = false;
-                        self.status_msg = format!("Apply error: {err}");
-                    } else if reload_controls {
-                        self.status_msg = "Applied controls, reloading...".into();
-                        if let Some(m) = self.current_monitor().cloned() {
-                            return Some(m);
-                        }
-                        self.busy = false;
-                    } else {
-                        self.busy = false;
-                        self.status_msg = format!("Applied {} control(s)", applied.len());
-                    }
-                }
-            }
             WorkerEvent::ControlsReverted {
                 monitor_id,
                 reverted,
@@ -420,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn bar_modify_and_reset_updates_modified_flag() {
+    fn bar_modify_updates_modified_flag() {
         let mut app = AppState::new();
         app.controls.push(MonitorControl {
             name: "Brightness".into(),
@@ -438,56 +405,6 @@ mod tests {
         app.adjust_bar(10);
         assert_eq!(app.controls[0].val, 60);
         assert!(app.controls[0].modified);
-
-        app.reset_current_control();
-        assert_eq!(app.controls[0].val, 50);
-        assert!(!app.controls[0].modified);
-    }
-
-    #[test]
-    fn prepare_apply_all_includes_every_modified_control() {
-        let mut app = AppState::new();
-        app.monitors.push(sample_monitor());
-        app.controls.push(MonitorControl {
-            name: "Brightness".into(),
-            desc: "Luminance".into(),
-            id: 0x10,
-            old_val: 50,
-            val: 60,
-            modified: true,
-            control: Some(MonitorControlType::Bar(MonitorControlBar {
-                min: 0,
-                max: 100,
-            })),
-        });
-        app.controls.push(MonitorControl {
-            name: "Contrast".into(),
-            desc: "Contrast".into(),
-            id: 0x12,
-            old_val: 40,
-            val: 40,
-            modified: false,
-            control: Some(MonitorControlType::Bar(MonitorControlBar {
-                min: 0,
-                max: 100,
-            })),
-        });
-        app.controls.push(MonitorControl {
-            name: "Resolution".into(),
-            desc: "Resolution".into(),
-            id: CTRL_ID_RESOLUTION,
-            old_val: 0,
-            val: 1,
-            modified: true,
-            control: None,
-        });
-
-        let pending = app.prepare_apply_all();
-        assert!(pending.is_some());
-        let (_, items) = pending.unwrap();
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].0.id, 0x10);
-        assert_eq!(items[1].0.id, CTRL_ID_RESOLUTION);
     }
 
     #[test]
@@ -887,6 +804,42 @@ mod tests {
 
         app.move_focus_left();
         assert_eq!(app.focus, FocusPane::MonitorList);
+    }
+
+    #[test]
+    fn leaving_settings_discards_unapplied_radio_change() {
+        let mut app = AppState::new();
+        app.controls.push(MonitorControl {
+            name: "Input Select".into(),
+            desc: "Input".into(),
+            id: 0x60,
+            old_val: 15,
+            val: 15,
+            modified: false,
+            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                radio_control_options: vec![
+                    RadioControlOption {
+                        name: "DP1".into(),
+                        id: 15,
+                    },
+                    RadioControlOption {
+                        name: "HDMI1".into(),
+                        id: 17,
+                    },
+                ],
+            })),
+        });
+
+        app.set_focus(FocusPane::ControlSetting);
+        app.move_radio_down();
+        assert_eq!(app.controls[0].val, 17);
+        assert!(app.controls[0].modified);
+
+        app.move_focus_left();
+        assert_eq!(app.focus, FocusPane::ControlList);
+        assert_eq!(app.controls[0].val, 15);
+        assert!(!app.controls[0].modified);
+        assert_eq!(app.radio_cursor, 0);
     }
 
     #[test]

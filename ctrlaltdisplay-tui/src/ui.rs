@@ -21,11 +21,9 @@ pub enum MouseAction {
     SelectControl(usize),
     SelectRadio(usize),
     SetBar(u32),
-    Reset,
     Apply,
     Refresh,
     Revert,
-    ApplyAll,
     Quit,
     ScrollMonitorUp,
     ScrollMonitorDown,
@@ -58,11 +56,6 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             return MouseAction::None;
         }
         let mut x = rows[0].x;
-        let apply_all_end = x + "[A] Apply All ".len() as u16;
-        if mouse.column >= x && mouse.column < apply_all_end {
-            return MouseAction::ApplyAll;
-        }
-        x = apply_all_end;
         let refresh_end = x + "[R] Refresh ".len() as u16;
         if mouse.column >= x && mouse.column < refresh_end {
             return MouseAction::Refresh;
@@ -200,14 +193,7 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             ])
             .split(inner);
 
-        let btn_cols = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-            .split(setting_rows[3]);
-        if rect_contains(btn_cols[0], mouse.column, mouse.row) {
-            return MouseAction::Reset;
-        }
-        if rect_contains(btn_cols[1], mouse.column, mouse.row) {
+        if rect_contains(setting_rows[3], mouse.column, mouse.row) {
             return MouseAction::Apply;
         }
 
@@ -326,14 +312,6 @@ fn render_header(frame: &mut Frame, area: Rect, app: &AppState) {
 }
 
 fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
-    let apply_all_style = if app.controls.iter().any(|ctrl| ctrl.modified) {
-        Style::default()
-            .fg(Color::Green)
-            .bg(Color::DarkGray)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::Gray).bg(Color::DarkGray)
-    };
     let revert_style = if app.can_revert() {
         Style::default()
             .fg(Color::Yellow)
@@ -343,7 +321,6 @@ fn render_footer(frame: &mut Frame, area: Rect, app: &AppState) {
         Style::default().fg(Color::Gray).bg(Color::DarkGray)
     };
     let line = Line::from(vec![
-        Span::styled("[A] Apply All ", apply_all_style),
         Span::styled(
             "[R] Refresh ",
             Style::default().fg(Color::Yellow).bg(Color::DarkGray),
@@ -453,7 +430,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     // Row 1: Name of Control
     // Row 2: Control itself (Bar or Radio)
     // Row 3: Control description
-    // Row 4: Reset, Apply buttons
+    // Row 4: Apply button
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
@@ -617,19 +594,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
         .wrap(Wrap { trim: true });
     frame.render_widget(desc, rows[2]);
 
-    // Row 4: Reset & Apply buttons
-    let btn_cols = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(50), Constraint::Percentage(50)])
-        .split(rows[3]);
-
-    let reset_style = if ctrl.modified {
-        Style::default()
-            .fg(Color::Yellow)
-            .add_modifier(Modifier::BOLD)
-    } else {
-        Style::default().fg(Color::DarkGray)
-    };
+    // Row 4: Apply button
     let apply_style = if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
         Style::default()
             .fg(Color::Green)
@@ -638,28 +603,18 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
         Style::default().fg(Color::DarkGray)
     };
 
-    let reset_label = if btn_cols[0].width >= 11 {
-        "[Z] Reset"
-    } else {
-        "[Z]Reset"
-    };
-    let apply_label = if btn_cols[1].width >= 15 {
+    let apply_label = if rows[3].width >= 15 {
         "[Enter] Apply"
     } else {
         "[↵]Apply"
     };
 
-    let reset_btn = Paragraph::new(reset_label)
-        .alignment(Alignment::Center)
-        .style(reset_style)
-        .block(Block::default().borders(Borders::ALL));
     let apply_btn = Paragraph::new(apply_label)
         .alignment(Alignment::Center)
         .style(apply_style)
         .block(Block::default().borders(Borders::ALL));
 
-    frame.render_widget(reset_btn, btn_cols[0]);
-    frame.render_widget(apply_btn, btn_cols[1]);
+    frame.render_widget(apply_btn, rows[3]);
 }
 
 const BAR_LEVELS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
@@ -701,18 +656,14 @@ mod tests {
 
         assert_eq!(
             mouse_action(area, &app, bottom_mouse(2)),
-            MouseAction::ApplyAll
-        );
-        assert_eq!(
-            mouse_action(area, &app, bottom_mouse(16)),
             MouseAction::Refresh
         );
         assert_eq!(
-            mouse_action(area, &app, bottom_mouse(29)),
+            mouse_action(area, &app, bottom_mouse(16)),
             MouseAction::Revert
         );
         assert_eq!(
-            mouse_action(area, &app, bottom_mouse(41)),
+            mouse_action(area, &app, bottom_mouse(28)),
             MouseAction::Quit
         );
     }

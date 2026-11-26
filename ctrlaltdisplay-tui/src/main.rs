@@ -96,13 +96,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 let _ = worker.tx.send(WorkerCommand::RevertControls(mon, items));
                             }
                         }
-                        KeyCode::Char('a') | KeyCode::Char('A') if is_press && !app.busy => {
-                            if let Some((mon, items)) = app.prepare_apply_all() {
-                                app.busy = true;
-                                app.status_msg = format!("Applying {} control(s)...", items.len());
-                                let _ = worker.tx.send(WorkerCommand::ApplyControls(mon, items));
-                            }
-                        }
                         KeyCode::F(5) if is_press && !app.busy => {
                             if let (Some(mon), Some(ctrl)) = (
                                 app.current_monitor().cloned(),
@@ -115,9 +108,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         }
                         KeyCode::Tab if is_press => app.cycle_focus_forward(),
                         KeyCode::BackTab if is_press => app.cycle_focus_backward(),
-                        KeyCode::Char('z') | KeyCode::Char('Z') if is_press => {
-                            app.reset_current_control();
-                        }
                         KeyCode::Enter if is_press => {
                             if app.handle_enter_focus() && !app.busy {
                                 if let (Some(mon), Some(ctrl)) = (
@@ -216,42 +206,40 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         let action = ui::mouse_action(area, &app, mouse);
                         match action {
                             ui::MouseAction::None => {}
-                            ui::MouseAction::Focus(focus) => app.focus = focus,
+                            ui::MouseAction::Focus(focus) => app.set_focus(focus),
                             ui::MouseAction::SelectMonitor(index) => {
+                                app.set_focus(FocusPane::MonitorList);
                                 if index < app.monitors.len() && index != app.selected_monitor {
                                     app.selected_monitor = index;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    app.focus = FocusPane::MonitorList;
                                     if let Some(m) = app.current_monitor().cloned() {
                                         app.busy = true;
                                         app.status_msg = format!("Loading {}...", m.name);
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
                                     }
-                                } else {
-                                    app.focus = FocusPane::MonitorList;
                                 }
                             }
                             ui::MouseAction::SelectControl(index) => {
+                                app.set_focus(FocusPane::ControlList);
                                 if index < app.controls.len() {
                                     app.selected_control = index;
                                     app.sync_radio_cursor();
-                                    app.focus = FocusPane::ControlList;
                                 }
                             }
                             ui::MouseAction::SelectRadio(index) => {
-                                app.focus = FocusPane::ControlSetting;
+                                app.set_focus(FocusPane::ControlSetting);
                                 app.radio_cursor = index;
                                 app.select_radio_at_cursor();
                             }
                             ui::MouseAction::SetBar(value) => {
+                                app.set_focus(FocusPane::ControlSetting);
                                 if let Some(ctrl) = app.current_control_mut() {
                                     ctrl.set_local_val(value);
                                 }
-                                app.focus = FocusPane::ControlSetting;
                             }
-                            ui::MouseAction::Reset => app.reset_current_control(),
                             ui::MouseAction::Apply => {
+                                app.set_focus(FocusPane::ControlSetting);
                                 if !app.busy {
                                     if let (Some(mon), Some(ctrl)) = (
                                         app.current_monitor().cloned(),
@@ -285,18 +273,6 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                     }
                                 }
                             }
-                            ui::MouseAction::ApplyAll => {
-                                if !app.busy {
-                                    if let Some((mon, items)) = app.prepare_apply_all() {
-                                        app.busy = true;
-                                        app.status_msg =
-                                            format!("Applying {} control(s)...", items.len());
-                                        let _ = worker
-                                            .tx
-                                            .send(WorkerCommand::ApplyControls(mon, items));
-                                    }
-                                }
-                            }
                             ui::MouseAction::Quit => app.should_quit = true,
                             _ => {}
                         }
@@ -305,18 +281,18 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         let area = Rect::new(0, 0, size.width, size.height);
                         match ui::mouse_action(area, &app, mouse) {
                             ui::MouseAction::SelectControl(index) => {
+                                app.set_focus(FocusPane::ControlList);
                                 if index < app.controls.len() {
                                     app.selected_control = index;
                                     app.sync_radio_cursor();
-                                    app.focus = FocusPane::ControlList;
                                 }
                             }
                             ui::MouseAction::ScrollMonitorUp => {
+                                app.set_focus(FocusPane::MonitorList);
                                 if app.selected_monitor > 0 {
                                     app.selected_monitor -= 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    app.focus = FocusPane::MonitorList;
                                     if let Some(m) = app.current_monitor().cloned() {
                                         app.busy = true;
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
@@ -324,11 +300,11 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 }
                             }
                             ui::MouseAction::ScrollMonitorDown => {
+                                app.set_focus(FocusPane::MonitorList);
                                 if app.selected_monitor + 1 < app.monitors.len() {
                                     app.selected_monitor += 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    app.focus = FocusPane::MonitorList;
                                     if let Some(m) = app.current_monitor().cloned() {
                                         app.busy = true;
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
@@ -336,7 +312,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 }
                             }
                             ui::MouseAction::ScrollSettingUp => {
-                                app.focus = FocusPane::ControlSetting;
+                                app.set_focus(FocusPane::ControlSetting);
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
                                         Some(MonitorControlType::Radio(_)) => app.move_radio_up(),
@@ -346,7 +322,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 }
                             }
                             ui::MouseAction::ScrollSettingDown => {
-                                app.focus = FocusPane::ControlSetting;
+                                app.set_focus(FocusPane::ControlSetting);
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
                                         Some(MonitorControlType::Radio(_)) => app.move_radio_down(),
@@ -355,7 +331,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                     }
                                 }
                             }
-                            ui::MouseAction::Focus(focus) => app.focus = focus,
+                            ui::MouseAction::Focus(focus) => app.set_focus(focus),
                             _ => {}
                         }
                     }
