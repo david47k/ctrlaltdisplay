@@ -38,6 +38,25 @@ fn rect_contains(rect: Rect, x: u16, y: u16) -> bool {
         && y < rect.y.saturating_add(rect.height)
 }
 
+fn list_offset(selected: usize, item_count: usize, visible_rows: usize) -> usize {
+    let selected = selected.min(item_count.saturating_sub(1));
+    selected
+        .saturating_sub(visible_rows.saturating_sub(1))
+        .min(item_count.saturating_sub(visible_rows))
+}
+
+fn list_index_at_row(
+    selected: usize,
+    item_count: usize,
+    list_area: Rect,
+    row: u16,
+) -> Option<usize> {
+    let row_offset = row.checked_sub(list_area.y)? as usize;
+    let offset = list_offset(selected, item_count, list_area.height as usize);
+    let index = offset + row_offset;
+    (index < item_count).then_some(index)
+}
+
 pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseAction {
     if area.width < 66 || area.height < 22 {
         return MouseAction::None;
@@ -94,8 +113,12 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                 height: cols[1].height.saturating_sub(2),
             };
             if rect_contains(inner, mouse.column, mouse.row) {
-                let index = (mouse.row - inner.y) as usize;
-                if index < app.controls.len() {
+                if let Some(index) = list_index_at_row(
+                    app.selected_control,
+                    app.controls.len(),
+                    inner,
+                    mouse.row,
+                ) {
                     return MouseAction::SelectControl(index);
                 }
             }
@@ -119,8 +142,12 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                 height: cols[1].height.saturating_sub(2),
             };
             if rect_contains(inner, mouse.column, mouse.row) {
-                let index = (mouse.row - inner.y) as usize;
-                if index < app.controls.len() {
+                if let Some(index) = list_index_at_row(
+                    app.selected_control,
+                    app.controls.len(),
+                    inner,
+                    mouse.row,
+                ) {
                     return MouseAction::SelectControl(index);
                 }
             }
@@ -167,8 +194,12 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
         if matches!(mouse.kind, MouseEventKind::Down(_))
             && rect_contains(inner, mouse.column, mouse.row)
         {
-            let index = (mouse.row - inner.y) as usize;
-            if index < app.controls.len() {
+            if let Some(index) = list_index_at_row(
+                app.selected_control,
+                app.controls.len(),
+                inner,
+                mouse.row,
+            ) {
                 return MouseAction::SelectControl(index);
             }
         }
@@ -228,8 +259,12 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                     if matches!(mouse.kind, MouseEventKind::Down(_))
                         && rect_contains(radio_inner, mouse.column, mouse.row)
                     {
-                        let index = (mouse.row - radio_inner.y) as usize;
-                        if index < radio.radio_control_options.len() {
+                        if let Some(index) = list_index_at_row(
+                            app.radio_cursor,
+                            radio.radio_control_options.len(),
+                            radio_inner,
+                            mouse.row,
+                        ) {
                             return MouseAction::SelectRadio(index);
                         }
                     }
@@ -407,6 +442,8 @@ fn render_control_list(frame: &mut Frame, area: Rect, app: &AppState) {
     if !app.controls.is_empty() {
         state.select(Some(app.selected_control));
     }
+    *state.offset_mut() =
+        list_offset(app.selected_control, app.controls.len(), inner.height as usize);
 
     let list = List::new(items).highlight_style(
         Style::default()
@@ -557,6 +594,11 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
             if !radio.radio_control_options.is_empty() {
                 state.select(Some(app.radio_cursor));
             }
+            *state.offset_mut() = list_offset(
+                app.radio_cursor,
+                radio.radio_control_options.len(),
+                rows[1].height.saturating_sub(2) as usize,
+            );
             let list = List::new(items)
                 .block(
                     Block::default()
@@ -673,6 +715,40 @@ mod tests {
     }
 
     #[test]
+    fn mouse_click_selects_radio_option_at_scrolled_list_row() {
+        let mut app = AppState::new();
+        let options = (0..12)
+            .map(|id| ctrlaltdisplay_core::RadioControlOption {
+                name: format!("Resolution {id}"),
+                id,
+            })
+            .collect();
+        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+            name: "Resolution".into(),
+            desc: String::new(),
+            id: ctrlaltdisplay_core::CTRL_ID_RESOLUTION,
+            old_val: 11,
+            val: 11,
+            modified: false,
+            control: Some(MonitorControlType::Radio(
+                ctrlaltdisplay_core::MonitorControlRadio {
+                    radio_control_options: options,
+                },
+            )),
+        });
+        app.radio_cursor = 11;
+        let area = Rect::new(0, 0, 66, 22);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 46,
+            row: 5,
+            modifiers: KeyModifiers::NONE,
+        };
+
+        assert_eq!(mouse_action(area, &app, mouse), MouseAction::SelectRadio(6));
+    }
+
+    #[test]
     fn mouse_move_does_not_select_control() {
         let mut app = AppState::new();
         app.controls.push(ctrlaltdisplay_core::MonitorControl {
@@ -727,6 +803,35 @@ mod tests {
         assert_eq!(
             mouse_action(area, &app, mouse),
             MouseAction::SelectControl(1)
+        );
+    }
+
+    #[test]
+    fn mouse_click_selects_control_at_scrolled_list_row() {
+        let mut app = AppState::new();
+        for id in 0..25 {
+            app.controls.push(ctrlaltdisplay_core::MonitorControl {
+                name: format!("Control {id}"),
+                desc: String::new(),
+                id,
+                old_val: 0,
+                val: 0,
+                modified: false,
+                control: None,
+            });
+        }
+        app.selected_control = 24;
+        let area = Rect::new(0, 0, 66, 22);
+        let mouse = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 24,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+
+        assert_eq!(
+            mouse_action(area, &app, mouse),
+            MouseAction::SelectControl(7)
         );
     }
 
