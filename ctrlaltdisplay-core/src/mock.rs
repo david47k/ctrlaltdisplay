@@ -126,11 +126,10 @@ pub fn apply_control(
     monitor: &Monitor,
     control: &MonitorControl,
     val: u32,
-) -> Result<(), MonitorError> {
-    if control.id == CTRL_ID_RESTORE_DEFAULTS {
-        return Ok(());
+) -> Result<MonitorControl, MonitorError> {
+    if control.id != CTRL_ID_RESTORE_DEFAULTS {
+        let mut guard = state().lock().expect("mock state poisoned");
+        guard.insert((monitor.id.clone(), control.id), val);
     }
-    let mut guard = state().lock().expect("mock state poisoned");
-    guard.insert((monitor.id.clone(), control.id), val);
-    Ok(())
+    refresh_control(monitor, control)
 }

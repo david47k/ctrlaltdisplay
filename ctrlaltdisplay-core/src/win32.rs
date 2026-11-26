@@ -286,8 +286,8 @@ pub fn apply_control(
     monitor: &Monitor,
     control: &MonitorControl,
     val: u32,
-) -> Result<(), MonitorError> {
-    match control.id {
+) -> Result<MonitorControl, MonitorError> {
+    let result = match control.id {
         CTRL_ID_INFORMATION => Ok(()),
         CTRL_ID_RESTORE_DEFAULTS => write_vcp(monitor, val as u8, 1),
         CTRL_ID_RESOLUTION => {
@@ -297,7 +297,10 @@ pub fn apply_control(
         }
         CTRL_ID_REFRESH_RATE => apply_display_mode(&monitor.gdi_device_name, None, Some(val)),
         vcp => write_vcp(monitor, vcp as u8, val),
-    }
+    };
+    result?;
+    std::thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+    refresh_control(monitor, control)
 }
 
 fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> {
@@ -318,7 +321,6 @@ fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> 
         }
     };
     drop(guard);
-    std::thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
     write_result
 }
 

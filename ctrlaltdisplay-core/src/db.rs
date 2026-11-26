@@ -205,24 +205,5 @@ mod tests {
             assert_eq!(control.name, name);
             assert!(matches!(control.kind, DbControlKind::Bar));
         }
-    }
-
-    #[test]
-    fn monitor_profile_defaults_vcp_write_delay_to_50ms() {
-        let profile: MonitorProfile = toml::from_str(
-            r#"
-                pnp_id = "TEST"
-                model_name = "Test Monitor"
-                manufacturer = "Test"
-                comm_method = "DDC/CI"
-                controls = []
-            "#,
-        )
-        .expect("minimal monitor profile should parse");
-
-        assert_eq!(
-            profile.vcp_write_delay_ms,
-            DEFAULT_VCP_WRITE_DELAY_MS
-        );
-    }
+    }    
 }

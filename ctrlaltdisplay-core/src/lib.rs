@@ -44,7 +44,7 @@ pub fn set_monitor_control(
     monitor: &Monitor,
     control: &MonitorControl,
     val: u32,
-) -> Result<(), MonitorError> {
+) -> Result<MonitorControl, MonitorError> {
     validate_value(control, val)?;
     backend::apply_control(monitor, control, val)
 }
@@ -115,7 +115,8 @@ mod tests {
         let controls = mock::load_controls(&monitors[0]).unwrap();
         let contrast = controls.iter().find(|c| c.id == 0x12).unwrap();
 
-        mock::apply_control(&monitors[0], contrast, 64).unwrap();
+        let applied = mock::apply_control(&monitors[0], contrast, 64).unwrap();
+        assert_eq!(applied.val, 64);
         let refreshed = mock::refresh_control(&monitors[0], contrast).unwrap();
         assert_eq!(refreshed.val, 64);
         assert_eq!(refreshed.old_val, 64);

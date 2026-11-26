@@ -1,6 +1,5 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
-use std::time::Duration;
 
 use ctrlaltdisplay_core::{
     get_monitor_controls, get_monitor_list, refresh_monitor_control, set_monitor_control, Monitor,
@@ -98,8 +97,7 @@ pub fn spawn_worker() -> WorkerHandle {
                     let monitor_id = monitor.id.clone();
                     let control_id = control.id;
                     match set_monitor_control(&monitor, &control, val) {
-                        Ok(()) => {
-                            thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
+                        Ok(refreshed) => {
                             if control_id == CTRL_ID_RESTORE_DEFAULTS {
                                 match get_monitor_controls(&monitor) {
                                     Ok(controls) => {
@@ -115,26 +113,11 @@ pub fn spawn_worker() -> WorkerHandle {
                                     }
                                 }
                             } else {
-                                match refresh_monitor_control(&monitor, &control) {
-                                    Ok(refreshed) => {
-                                        let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                            monitor_id,
-                                            control_id,
-                                            applied_val: refreshed.val,
-                                        });
-                                    }
-                                    Err(e) => {
-                                        let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                            monitor_id,
-                                            control_id,
-                                            applied_val: val,
-                                        });
-                                        let _ = evt_tx.send(WorkerEvent::Error(format!(
-                                            "{} was applied but could not be refreshed: {e}",
-                                            control.name
-                                        )));
-                                    }
-                                }
+                                let _ = evt_tx.send(WorkerEvent::ControlApplied {
+                                    monitor_id,
+                                    control_id,
+                                    applied_val: refreshed.val,
+                                });
                             }
                         }
                         Err(e) => {
@@ -145,7 +128,6 @@ pub fn spawn_worker() -> WorkerHandle {
                 WorkerCommand::ApplyControls(monitor, mut items) => {
                     let monitor_id = monitor.id.clone();
                     let mut applied = Vec::new();
-                    let mut refresh_controls = Vec::new();
                     let mut first_error = None;
                     let mut reload_controls = false;
                     let mut restore_defaults_applied = false;
@@ -153,15 +135,14 @@ pub fn spawn_worker() -> WorkerHandle {
                     for (control, val) in items {
                         let control_id = control.id;
                         match set_monitor_control(&monitor, &control, val) {
-                            Ok(()) => {
+                            Ok(refreshed) => {
                                 if control_id == CTRL_ID_RESOLUTION {
                                     reload_controls = true;
                                 }
                                 if control_id == CTRL_ID_RESTORE_DEFAULTS {
                                     restore_defaults_applied = true;
                                 }
-                                applied.push((control_id, val));
-                                refresh_controls.push(control);
+                                applied.push((control_id, refreshed.val));
                             }
                             Err(e) => {
                                 if first_error.is_none() {
@@ -170,51 +151,24 @@ pub fn spawn_worker() -> WorkerHandle {
                             }
                         }
                     }
-                    if !refresh_controls.is_empty() {
-                        thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
-                        if restore_defaults_applied {
-                            match get_monitor_controls(&monitor) {
-                                Ok(controls) => {
-                                    let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
-                                        monitor_id,
-                                        controls,
-                                    });
-                                    if let Some(error) = first_error {
-                                        let _ = evt_tx.send(WorkerEvent::Error(format!(
-                                            "Apply error: {error}"
-                                        )));
-                                    }
-                                    continue;
+                    if restore_defaults_applied {
+                        match get_monitor_controls(&monitor) {
+                            Ok(controls) => {
+                                let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
+                                    monitor_id,
+                                    controls,
+                                });
+                                if let Some(error) = first_error {
+                                    let _ = evt_tx
+                                        .send(WorkerEvent::Error(format!("Apply error: {error}")));
                                 }
-                                Err(e) => {
-                                    append_error(
-                                        &mut first_error,
-                                        format!("Restore Defaults was applied but controls could not be refreshed: {e}"),
-                                    );
-                                }
-                            }
-                        }
-                        for control in refresh_controls {
-                            if control.id == CTRL_ID_RESTORE_DEFAULTS {
                                 continue;
                             }
-                            match refresh_monitor_control(&monitor, &control) {
-                                Ok(refreshed) => {
-                                    if let Some((_, applied_val)) =
-                                        applied.iter_mut().find(|(id, _)| *id == control.id)
-                                    {
-                                        *applied_val = refreshed.val;
-                                    }
-                                }
-                                Err(e) => {
-                                    append_error(
-                                        &mut first_error,
-                                        format!(
-                                            "{} was applied but could not be refreshed: {e}",
-                                            control.name
-                                        ),
-                                    );
-                                }
+                            Err(e) => {
+                                append_error(
+                                    &mut first_error,
+                                    format!("Restore Defaults was applied but controls could not be refreshed: {e}"),
+                                );
                             }
                         }
                     }
@@ -233,7 +187,7 @@ pub fn spawn_worker() -> WorkerHandle {
                     for (control, val) in items {
                         let control_id = control.id;
                         match set_monitor_control(&monitor, &control, val) {
-                            Ok(()) => {
+                            Ok(_) => {
                                 if control_id == CTRL_ID_RESOLUTION {
                                     reload_controls = true;
                                 }
