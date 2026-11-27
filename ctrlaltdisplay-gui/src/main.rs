@@ -27,7 +27,8 @@ mod win32_app {
             },
             libloaderapi::GetModuleHandleW,
             wingdi::{
-                CreateFontIndirectW, DeleteObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+                CreateFontIndirectW, DeleteObject, SelectObject, SetBkColor, SetBkMode,
+                SetTextColor, FW_BOLD, TRANSPARENT,
             },
             winuser::*,
         },
@@ -111,10 +112,12 @@ mod win32_app {
         worker_tx: Sender<WorkerCommand>,
         worker_rx: Receiver<WorkerEvent>,
         font: HFONT,
+        bold_font: HFONT,
+        focused_column: HWND,
     }
 
     impl AppState {
-        fn new(font: HFONT) -> Self {
+        fn new(font: HFONT, bold_font: HFONT) -> Self {
             let (worker_tx, worker_rx) = spawn_worker();
             Self {
                 hwnd: null_mut(),
@@ -129,6 +132,8 @@ mod win32_app {
                 worker_tx,
                 worker_rx,
                 font,
+                bold_font,
+                focused_column: null_mut(),
             }
         }
 
@@ -588,6 +593,52 @@ mod win32_app {
                 }
             }
         }
+
+        unsafe fn update_focus_styles(&mut self) {
+            let focus = GetFocus();
+            let handles = &self.controls_hwnd;
+            let focused_column = if focus == handles.monitors {
+                handles.monitors_label
+            } else if focus == handles.controls {
+                handles.controls_label
+            } else if is_setting_focus(self, focus) {
+                handles.setting_label
+            } else {
+                null_mut()
+            };
+
+            if focused_column != self.focused_column {
+                for (label, font) in [
+                    (
+                        handles.monitors_label,
+                        if focused_column == handles.monitors_label {
+                            self.bold_font
+                        } else {
+                            self.font
+                        },
+                    ),
+                    (
+                        handles.controls_label,
+                        if focused_column == handles.controls_label {
+                            self.bold_font
+                        } else {
+                            self.font
+                        },
+                    ),
+                    (
+                        handles.setting_label,
+                        if focused_column == handles.setting_label {
+                            self.bold_font
+                        } else {
+                            self.font
+                        },
+                    ),
+                ] {
+                    SendMessageW(label, WM_SETFONT, font as WPARAM, 1);
+                }
+                self.focused_column = focused_column;
+            }
+        }
     }
 
     impl Drop for AppState {
@@ -595,6 +646,9 @@ mod win32_app {
             unsafe {
                 if !self.font.is_null() {
                     DeleteObject(self.font as _);
+                }
+                if !self.bold_font.is_null() {
+                    DeleteObject(self.bold_font as _);
                 }
             }
         }
@@ -717,8 +771,8 @@ mod win32_app {
                 return Err("Could not register the application window class.".into());
             }
 
-            let font = system_message_font()?;
-            let state = Box::into_raw(Box::new(AppState::new(font)));
+            let (font, bold_font) = system_message_fonts()?;
+            let state = Box::into_raw(Box::new(AppState::new(font, bold_font)));
             let title = wide(APP_TITLE);
             let hwnd = CreateWindowExW(
                 0,
@@ -740,11 +794,13 @@ mod win32_app {
             }
             ShowWindow(hwnd, SW_SHOW);
             SetFocus((*state).controls_hwnd.monitors);
+            (*state).update_focus_styles();
             UpdateWindow(hwnd);
 
             let mut message = mem::zeroed();
             while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
                 if process_keyboard_message(hwnd, &mut *state, &message) {
+                    (*state).update_focus_styles();
                     continue;
                 }
                 TranslateMessage(&message);
@@ -880,7 +936,7 @@ mod win32_app {
         }
     }
 
-    unsafe fn system_message_font() -> Result<HFONT, String> {
+    unsafe fn system_message_fonts() -> Result<(HFONT, HFONT), String> {
         let mut metrics: NONCLIENTMETRICSW = mem::zeroed();
         metrics.cbSize = mem::size_of::<NONCLIENTMETRICSW>() as UINT;
         if SystemParametersInfoW(
@@ -896,7 +952,13 @@ mod win32_app {
         if font.is_null() {
             return Err("Could not create the Windows default application font.".into());
         }
-        Ok(font)
+        metrics.lfMessageFont.lfWeight = FW_BOLD;
+        let bold_font = CreateFontIndirectW(&metrics.lfMessageFont);
+        if bold_font.is_null() {
+            DeleteObject(font as _);
+            return Err("Could not create the bold Windows application font.".into());
+        }
+        Ok((font, bold_font))
     }
 
     unsafe extern "system" fn window_proc(
@@ -979,6 +1041,7 @@ mod win32_app {
             }
             WM_TIMER if wparam == TIMER_ID => {
                 state.poll_worker();
+                state.update_focus_styles();
                 0
             }
             WM_GETMINMAXINFO => {
@@ -1310,6 +1373,12 @@ mod win32_app {
                 COLOR_BTNTEXT
             }),
         );
+        let font = if item.itemState & ODS_FOCUS != 0 {
+            state.bold_font
+        } else {
+            state.font
+        };
+        let previous_font = SelectObject(item.hDC, font as _);
         let text = wide(label);
         DrawTextW(
             item.hDC,
@@ -1318,6 +1387,7 @@ mod win32_app {
             &mut text_rect,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
         );
+        SelectObject(item.hDC, previous_font);
         if item.itemState & ODS_FOCUS != 0 && item.itemState & ODS_NOFOCUSRECT == 0 {
             let mut focus_rect = RECT {
                 left: item.rcItem.left + 4,
