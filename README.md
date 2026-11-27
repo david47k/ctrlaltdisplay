@@ -9,8 +9,9 @@ The controls on my Lenovo monitor are hidden where you cannot see them, so you d
 ## Workspace Layout
 
 - `ctrlaltdisplay-core`: Hardware library (`get_monitor_list`, `get_monitor_controls`, `refresh_monitor_control`, `set_monitor_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
-- `ctrlaltdisplay-tui`: `ratatui` terminal UI with a 2-row, 3-column layout, 4-row control editor, and non-blocking DDC/CI worker thread.
-- `ctrlaltdisplay-gui`: Lightweight native Win32 GUI with a three-pane monitor/control layout and the Windows-configured application font.
+- `ctrlaltdisplay`: The combined application executable.
+- `ctrlaltdisplay-tui`: TUI implementation library.
+- `ctrlaltdisplay-gui`: Lightweight native Win32 GUI implementation library.
 
 ## Building & Running on Windows 10+
 
@@ -18,11 +19,14 @@ The controls on my Lenovo monitor are hidden where you cannot see them, so you d
 # Run unit tests (capability DB, types, TUI state machine)
 cargo test --workspace
 
-# Build and run the TUI
-cargo run -p ctrlaltdisplay-tui --release
+# Build and run; automatically chooses TUI in a terminal and GUI otherwise
+cargo run --release
 
-# Build and run the native Windows GUI
-cargo run -p ctrlaltdisplay-gui --release
+# Force the native Windows GUI
+cargo run --release -- --gui
+
+# Force the TUI
+cargo run --release -- --tui
 ```
 
 ## Keybindings
@@ -38,12 +42,14 @@ cargo run -p ctrlaltdisplay-gui --release
 - `Esc`: Move to previous column (Columns 2–3), or exit (Column 1)
 - `Q`: Exit
 
+The `--gui` and `--tui` command-line options explicitly select an interface. Without either option, the app uses the TUI when launched from a console/terminal and the GUI otherwise.
+
 ## TUI Mouse Support
 
 - Click a monitor or control to select it.
 - Click a pane border or content area to move focus.
 - Click radio options, the bar, or its drag target to change a setting.
-- Click `Refresh`, `Revert`, or `Exit` in the footer.
+- Click `Refresh`, `Revert`, or `Quit` in the footer.
 - Click `Apply` in the control setting pane.
 - Scroll up or down over a list or setting to navigate or adjust its value.
 

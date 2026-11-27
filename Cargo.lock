@@ -75,6 +75,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctrlaltdisplay"
+version = "0.1.0"
+dependencies = [
+ "ctrlaltdisplay-gui",
+ "ctrlaltdisplay-tui",
+ "winapi",
+]
+
+[[package]]
 name = "ctrlaltdisplay-core"
 version = "0.1.0"
 dependencies = [

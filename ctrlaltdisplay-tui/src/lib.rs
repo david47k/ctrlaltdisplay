@@ -31,7 +31,7 @@ impl Drop for TerminalGuard {
     }
 }
 
-fn main() -> io::Result<()> {
+pub fn run() -> io::Result<()> {
     let debug = std::env::args().any(|arg| arg == "--debug");
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

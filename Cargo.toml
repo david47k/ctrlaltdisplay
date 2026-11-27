@@ -1,5 +1,12 @@
+[package]
+name = "ctrlaltdisplay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
 [workspace]
 members = [
+    ".",
     "ctrlaltdisplay-core",
     "ctrlaltdisplay-tui",
     "ctrlaltdisplay-gui",
@@ -24,6 +31,13 @@ windows = { version = "0.58", features = [
     "Win32_System_Registry",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+[dependencies]
+ctrlaltdisplay-gui = { path = "ctrlaltdisplay-gui" }
+ctrlaltdisplay-tui = { path = "ctrlaltdisplay-tui" }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["consoleapi", "wincon"] }
 
 [profile.release]
 # optimisations only seem to save about 15% file size so leaving them off

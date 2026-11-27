@@ -1,5 +1,3 @@
-#![cfg_attr(windows, windows_subsystem = "windows")]
-
 #[cfg(windows)]
 mod win32_app {
     use std::{
@@ -1473,14 +1471,21 @@ mod win32_app {
 }
 
 #[cfg(windows)]
-fn main() {
-    if let Err(error) = win32_app::run() {
-        win32_app::show_error(&error);
-        std::process::exit(1);
-    }
+pub fn run() -> Result<(), String> {
+    win32_app::run()
+}
+
+#[cfg(windows)]
+pub fn show_error(message: &str) {
+    win32_app::show_error(message);
 }
 
 #[cfg(not(windows))]
-fn main() {
-    eprintln!("ctrlaltdisplay-gui is a Windows-only application.");
+pub fn run() -> Result<(), String> {
+    Err("The GUI is only available on Windows.".into())
+}
+
+#[cfg(not(windows))]
+pub fn show_error(message: &str) {
+    eprintln!("{message}");
 }
