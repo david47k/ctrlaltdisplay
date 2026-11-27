@@ -9,7 +9,7 @@ The controls on my Lenovo display are hidden where you cannot see them, so you d
 ## Workspace Layout
 
 - `ctrlaltdisplay-core`: Hardware library (`get_display_list`, `get_display_controls`, `get_display_control`, `set_display_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
-- `ctrlaltdisplay.exe`: Console-subsystem application; terminal launches wait for it to exit.
+- `ctrlaltdisplay.exe`: Console-subsystem application; launches gui or tui or runs command-line instructions depending on context.
 - `ctrlaltdisplay-tui` and `ctrlaltdisplay-gui`: TUI and lightweight native Win32 GUI implementation libraries.
 
 ## Building & Running on Windows 10+
