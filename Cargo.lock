@@ -78,6 +78,7 @@ dependencies = [
 name = "ctrlaltdisplay"
 version = "0.1.0"
 dependencies = [
+ "ctrlaltdisplay-core",
  "ctrlaltdisplay-gui",
  "ctrlaltdisplay-tui",
  "winapi",

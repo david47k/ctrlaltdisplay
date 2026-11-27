@@ -33,6 +33,7 @@ windows = { version = "0.58", features = [
 ] }
 
 [dependencies]
+ctrlaltdisplay-core = { path = "ctrlaltdisplay-core" }
 ctrlaltdisplay-gui = { path = "ctrlaltdisplay-gui" }
 ctrlaltdisplay-tui = { path = "ctrlaltdisplay-tui" }
 

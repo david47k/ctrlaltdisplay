@@ -29,6 +29,21 @@ cargo run --release -- --gui
 cargo run --release -- --tui
 ```
 
+## Command-Line Control
+
+`--set-control` applies one control value and exits. Bar controls take a numeric value; radio controls accept either an option name or its numeric ID. Without a monitor selector, the first detected display is used (the same default selection as the UI).
+
+```powershell
+ctrlaltdisplay --set-control "Brightness" "75"
+ctrlaltdisplay --set-control "Refresh Rate" "60 Hz" --monitor-pnp LEN67C5
+ctrlaltdisplay --set-control "Resolution" "1920 x 1080" --monitor "\\.\DISPLAY1"
+ctrlaltdisplay --get-control "Brightness"
+ctrlaltdisplay --get-control "Response Time" --monitor-pnp LEN67C5
+ctrlaltdisplay --get-control-list
+```
+
+`--get-control` reports the current setting and possible values (the range for a bar control, or each label and ID for a radio control). `--get-control-list` lists the available controls for the selected display. Use `--monitor-pnp PNP_ID` or `--monitor "\\.\DISPLAY1"` to select a specific display. Monitor and control names are matched without regard to case. If a PnP ID matches multiple connected displays, specify the GDI display name instead.
+
 ## Keybindings
 
 - `Left` / `Right` or `Tab` / `Shift+Tab`: Move between Monitor Selection, Control Selection, and Control Setting columns
