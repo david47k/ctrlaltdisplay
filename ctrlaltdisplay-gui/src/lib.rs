@@ -9,8 +9,8 @@ mod win32_app {
     };
 
     use ctrlaltdisplay_core::{
-        get_monitor_controls, get_monitor_list, set_monitor_control, Monitor, MonitorControl,
-        MonitorControlType, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
+        get_display_controls, get_display_list, set_display_control, Display, DisplayControl,
+        DisplayControlType, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
     };
     use winapi::{
         shared::{
@@ -35,7 +35,7 @@ mod win32_app {
     const APP_CLASS: &str = "CtrlAltDisplayNativeWindow";
     const APP_TITLE: &str = "CtrlAltDisplay";
     const TIMER_ID: usize = 1;
-    const ID_MONITORS: i32 = 101;
+    const ID_DISPLAYS: i32 = 101;
     const ID_CONTROLS: i32 = 102;
     const ID_OPTIONS: i32 = 103;
     const ID_TRACKBAR: i32 = 104;
@@ -47,31 +47,31 @@ mod win32_app {
     const ID_REVERT: i32 = 111;
     const ID_QUIT: i32 = 112;
     const ID_STATUS: i32 = 114;
-    const ID_MONITORS_LABEL: i32 = 115;
+    const ID_DISPLAYS_LABEL: i32 = 115;
     const ID_CONTROLS_LABEL: i32 = 116;
     const ID_SETTING_LABEL: i32 = 117;
     const ID_CONTROL_NAME: i32 = 118;
 
     enum WorkerCommand {
-        LoadMonitors,
-        LoadControls(Monitor),
-        ApplyControl(Monitor, MonitorControl, u32),
-        RevertControls(Monitor, Vec<(MonitorControl, u32)>),
+        LoadDisplays,
+        LoadControls(Display),
+        ApplyControl(Display, DisplayControl, u32),
+        RevertControls(Display, Vec<(DisplayControl, u32)>),
     }
 
     enum WorkerEvent {
-        MonitorsLoaded(Vec<Monitor>),
+        DisplaysLoaded(Vec<Display>),
         ControlsLoaded {
-            monitor_id: String,
-            controls: Vec<MonitorControl>,
+            display_id: String,
+            controls: Vec<DisplayControl>,
         },
         ControlApplied {
-            monitor_id: String,
+            display_id: String,
             control_id: u32,
             applied_val: u32,
         },
         ControlsReverted {
-            monitor_id: String,
+            display_id: String,
             reverted: Vec<(u32, u32)>,
             error: Option<String>,
             reload_controls: bool,
@@ -82,11 +82,11 @@ mod win32_app {
     #[derive(Default)]
     struct Controls {
         status: HWND,
-        monitors_label: HWND,
+        displays_label: HWND,
         controls_label: HWND,
         setting_label: HWND,
         control_name: HWND,
-        monitors: HWND,
+        displays: HWND,
         controls: HWND,
         options: HWND,
         trackbar: HWND,
@@ -102,11 +102,11 @@ mod win32_app {
     struct AppState {
         hwnd: HWND,
         controls_hwnd: Controls,
-        monitors: Vec<Monitor>,
-        selected_monitor: usize,
-        controls: Vec<MonitorControl>,
+        displays: Vec<Display>,
+        selected_display: usize,
+        controls: Vec<DisplayControl>,
         selected_control: usize,
-        initial_controls: HashMap<String, Vec<MonitorControl>>,
+        initial_controls: HashMap<String, Vec<DisplayControl>>,
         busy: bool,
         status: String,
         worker_tx: Sender<WorkerCommand>,
@@ -122,13 +122,13 @@ mod win32_app {
             Self {
                 hwnd: null_mut(),
                 controls_hwnd: Controls::default(),
-                monitors: Vec::new(),
-                selected_monitor: 0,
+                displays: Vec::new(),
+                selected_display: 0,
                 controls: Vec::new(),
                 selected_control: 0,
                 initial_controls: HashMap::new(),
                 busy: true,
-                status: "Loading monitors...".into(),
+                status: "Loading displays...".into(),
                 worker_tx,
                 worker_rx,
                 font,
@@ -137,11 +137,11 @@ mod win32_app {
             }
         }
 
-        fn current_monitor(&self) -> Option<&Monitor> {
-            self.monitors.get(self.selected_monitor)
+        fn current_display(&self) -> Option<&Display> {
+            self.displays.get(self.selected_display)
         }
 
-        fn current_control(&self) -> Option<&MonitorControl> {
+        fn current_control(&self) -> Option<&DisplayControl> {
             self.controls.get(self.selected_control)
         }
 
@@ -159,28 +159,28 @@ mod win32_app {
             self.update_ui();
         }
 
-        fn load_selected_monitor(&mut self) {
+        fn load_selected_display(&mut self) {
             self.controls.clear();
             self.selected_control = 0;
-            if let Some(monitor) = self.current_monitor().cloned() {
+            if let Some(display) = self.current_display().cloned() {
                 self.send(
-                    WorkerCommand::LoadControls(monitor.clone()),
-                    format!("Loading {}...", monitor.name),
+                    WorkerCommand::LoadControls(display.clone()),
+                    format!("Loading {}...", display.name),
                 );
             } else {
                 self.busy = false;
-                self.status = "No monitors detected".into();
+                self.status = "No displays detected".into();
                 self.refresh_control_list();
                 self.update_ui();
             }
         }
 
-        fn select_monitor(&mut self, index: usize) {
-            if index >= self.monitors.len() || index == self.selected_monitor {
+        fn select_display(&mut self, index: usize) {
+            if index >= self.displays.len() || index == self.selected_display {
                 return;
             }
-            self.selected_monitor = index;
-            self.load_selected_monitor();
+            self.selected_display = index;
+            self.load_selected_display();
         }
 
         fn select_control(&mut self, index: usize) {
@@ -209,7 +209,7 @@ mod win32_app {
             if self.busy {
                 return;
             }
-            let Some(monitor) = self.current_monitor().cloned() else {
+            let Some(display) = self.current_display().cloned() else {
                 return;
             };
             let Some(control) = self.current_control().cloned() else {
@@ -219,25 +219,25 @@ mod win32_app {
                 return;
             }
             self.send(
-                WorkerCommand::ApplyControl(monitor, control.clone(), control.val),
+                WorkerCommand::ApplyControl(display, control.clone(), control.val),
                 format!("Applying {}...", control.name),
             );
         }
 
-        fn refresh_monitors(&mut self) {
+        fn refresh_displays(&mut self) {
             if !self.busy {
                 self.send(
-                    WorkerCommand::LoadMonitors,
-                    "Refreshing monitors and controls...".into(),
+                    WorkerCommand::LoadDisplays,
+                    "Refreshing displays and controls...".into(),
                 );
             }
         }
 
         fn can_revert(&self) -> bool {
-            let Some(monitor) = self.current_monitor() else {
+            let Some(display) = self.current_display() else {
                 return false;
             };
-            let Some(snapshot) = self.initial_controls.get(&monitor.id) else {
+            let Some(snapshot) = self.initial_controls.get(&display.id) else {
                 return false;
             };
             self.controls.iter().any(|control| {
@@ -261,10 +261,10 @@ mod win32_app {
             if self.busy {
                 return;
             }
-            let Some(monitor) = self.current_monitor().cloned() else {
+            let Some(display) = self.current_display().cloned() else {
                 return;
             };
-            let Some(snapshot) = self.initial_controls.get(&monitor.id) else {
+            let Some(snapshot) = self.initial_controls.get(&display.id) else {
                 self.status = "No initial control values are available".into();
                 self.update_ui();
                 return;
@@ -299,7 +299,7 @@ mod win32_app {
             if !hardware_reverts.is_empty() {
                 let count = hardware_reverts.len();
                 self.send(
-                    WorkerCommand::RevertControls(monitor, hardware_reverts),
+                    WorkerCommand::RevertControls(display, hardware_reverts),
                     format!("Reverting {count} control(s)..."),
                 );
             } else if local_reverted > 0 {
@@ -316,50 +316,50 @@ mod win32_app {
             while let Ok(event) = self.worker_rx.try_recv() {
                 changed = true;
                 match event {
-                    WorkerEvent::MonitorsLoaded(monitors) => {
-                        let previous_id = self.current_monitor().map(|monitor| monitor.id.clone());
-                        self.monitors = monitors;
-                        self.selected_monitor = previous_id
+                    WorkerEvent::DisplaysLoaded(displays) => {
+                        let previous_id = self.current_display().map(|display| display.id.clone());
+                        self.displays = displays;
+                        self.selected_display = previous_id
                             .as_deref()
                             .and_then(|id| {
-                                self.monitors.iter().position(|monitor| monitor.id == id)
+                                self.displays.iter().position(|display| display.id == id)
                             })
                             .unwrap_or(0);
-                        let selected_id = self.current_monitor().map(|monitor| monitor.id.as_str());
+                        let selected_id = self.current_display().map(|display| display.id.as_str());
                         if selected_id != previous_id.as_deref() {
                             self.controls.clear();
                             self.selected_control = 0;
                         }
-                        self.refresh_monitor_list();
-                        if let Some(monitor) = self.current_monitor().cloned() {
+                        self.refresh_display_list();
+                        if let Some(display) = self.current_display().cloned() {
                             self.busy = true;
                             self.status = format!(
-                                "Loaded {} monitor(s); loading controls...",
-                                self.monitors.len()
+                                "Loaded {} display(s); loading controls...",
+                                self.displays.len()
                             );
                             if let Err(error) =
-                                self.worker_tx.send(WorkerCommand::LoadControls(monitor))
+                                self.worker_tx.send(WorkerCommand::LoadControls(display))
                             {
                                 self.busy = false;
-                                self.status = format!("Could not load monitor controls: {error}");
+                                self.status = format!("Could not load display controls: {error}");
                             }
                         } else {
                             self.controls.clear();
                             self.selected_control = 0;
                             self.busy = false;
-                            self.status = "No monitors detected".into();
+                            self.status = "No displays detected".into();
                         }
                     }
                     WorkerEvent::ControlsLoaded {
-                        monitor_id,
+                        display_id,
                         controls,
                     } => {
-                        if self.current_monitor().map(|monitor| monitor.id.as_str())
-                            == Some(monitor_id.as_str())
+                        if self.current_display().map(|display| display.id.as_str())
+                            == Some(display_id.as_str())
                         {
                             let previous_id = self.current_control().map(|control| control.id);
                             self.initial_controls
-                                .entry(monitor_id)
+                                .entry(display_id)
                                 .or_insert_with(|| controls.clone());
                             self.controls = controls;
                             self.selected_control = previous_id
@@ -373,12 +373,12 @@ mod win32_app {
                         }
                     }
                     WorkerEvent::ControlApplied {
-                        monitor_id,
+                        display_id,
                         control_id,
                         applied_val,
                     } => {
-                        if self.current_monitor().map(|monitor| monitor.id.as_str())
-                            == Some(monitor_id.as_str())
+                        if self.current_display().map(|display| display.id.as_str())
+                            == Some(display_id.as_str())
                         {
                             if let Some(slot) =
                                 self.controls.iter_mut().find(|item| item.id == control_id)
@@ -388,12 +388,12 @@ mod win32_app {
                                 self.status = format!("Applied {} = {}", slot.name, applied_val);
                             }
                             if control_id == CTRL_ID_RESOLUTION {
-                                if let Some(monitor) = self.current_monitor().cloned() {
+                                if let Some(display) = self.current_display().cloned() {
                                     self.busy = true;
                                     self.status =
                                         "Resolution changed; reloading controls...".into();
                                     if let Err(error) =
-                                        self.worker_tx.send(WorkerCommand::LoadControls(monitor))
+                                        self.worker_tx.send(WorkerCommand::LoadControls(display))
                                     {
                                         self.busy = false;
                                         self.status = format!("Could not reload controls: {error}");
@@ -406,13 +406,13 @@ mod win32_app {
                         }
                     }
                     WorkerEvent::ControlsReverted {
-                        monitor_id,
+                        display_id,
                         reverted,
                         error,
                         reload_controls,
                     } => {
-                        if self.current_monitor().map(|monitor| monitor.id.as_str())
-                            == Some(monitor_id.as_str())
+                        if self.current_display().map(|display| display.id.as_str())
+                            == Some(display_id.as_str())
                         {
                             for (control_id, applied_val) in &reverted {
                                 if let Some(slot) =
@@ -426,11 +426,11 @@ mod win32_app {
                                 self.busy = false;
                                 self.status = format!("Revert error: {error}");
                             } else if reload_controls {
-                                if let Some(monitor) = self.current_monitor().cloned() {
+                                if let Some(display) = self.current_display().cloned() {
                                     self.busy = true;
                                     self.status = "Reverted controls; reloading...".into();
                                     if let Err(error) =
-                                        self.worker_tx.send(WorkerCommand::LoadControls(monitor))
+                                        self.worker_tx.send(WorkerCommand::LoadControls(display))
                                     {
                                         self.busy = false;
                                         self.status = format!("Could not reload controls: {error}");
@@ -454,15 +454,15 @@ mod win32_app {
             }
         }
 
-        fn refresh_monitor_list(&self) {
+        fn refresh_display_list(&self) {
             unsafe {
-                let list = self.controls_hwnd.monitors;
+                let list = self.controls_hwnd.displays;
                 SendMessageW(list, LB_RESETCONTENT, 0, 0);
-                for monitor in &self.monitors {
-                    add_list_item(list, &format!("{} - {}", monitor.name, monitor.pnp_id));
+                for display in &self.displays {
+                    add_list_item(list, &format!("{} - {}", display.name, display.pnp_id));
                 }
-                if !self.monitors.is_empty() {
-                    SendMessageW(list, LB_SETCURSEL, self.selected_monitor, 0);
+                if !self.displays.is_empty() {
+                    SendMessageW(list, LB_SETCURSEL, self.selected_display, 0);
                 }
             }
         }
@@ -501,8 +501,8 @@ mod win32_app {
                             SW_SHOW
                         },
                     );
-                    let is_radio = matches!(control.control, Some(MonitorControlType::Radio(_)));
-                    let is_bar = matches!(control.control, Some(MonitorControlType::Bar(_)));
+                    let is_radio = matches!(control.control, Some(DisplayControlType::Radio(_)));
+                    let is_bar = matches!(control.control, Some(DisplayControlType::Bar(_)));
                     ShowWindow(handles.options, if is_radio { SW_SHOW } else { SW_HIDE });
                     ShowWindow(handles.trackbar, if is_bar { SW_SHOW } else { SW_HIDE });
                     ShowWindow(handles.value, if is_bar { SW_SHOW } else { SW_HIDE });
@@ -514,20 +514,20 @@ mod win32_app {
                             SW_HIDE
                         },
                     );
-                    if let Some(monitor) = self.current_monitor() {
+                    if let Some(display) = self.current_display() {
                         let info = format!(
                             "Model:  {}\r\nManufacturer:  {}\r\nPnP ID:  {}\r\nDisplay:  {}\r\nCommunication:  {}\r\nSerial:  {}",
-                            monitor.name,
-                            monitor.manufacturer,
-                            monitor.pnp_id,
-                            monitor.gdi_device_name,
-                            monitor.comm_method,
-                            monitor.serial_number.as_deref().unwrap_or("Unknown")
+                            display.name,
+                            display.manufacturer,
+                            display.pnp_id,
+                            display.gdi_device_name,
+                            display.comm_method,
+                            display.serial_number.as_deref().unwrap_or("Unknown")
                         );
                         set_text(handles.information, &info);
                     }
                     match &control.control {
-                        Some(MonitorControlType::Radio(radio)) => {
+                        Some(DisplayControlType::Radio(radio)) => {
                             SendMessageW(handles.options, LB_RESETCONTENT, 0, 0);
                             for option in &radio.radio_control_options {
                                 add_list_item(handles.options, &option.name);
@@ -542,7 +542,7 @@ mod win32_app {
                                 SendMessageW(handles.options, LB_SETCURSEL, usize::MAX, 0);
                             }
                         }
-                        Some(MonitorControlType::Bar(bar)) => {
+                        Some(DisplayControlType::Bar(bar)) => {
                             SendMessageW(
                                 handles.trackbar,
                                 TBM_SETRANGEMIN,
@@ -583,7 +583,7 @@ mod win32_app {
                     ShowWindow(handles.information, SW_HIDE);
                 }
                 for control in [
-                    handles.monitors,
+                    handles.displays,
                     handles.controls,
                     handles.apply,
                     handles.refresh,
@@ -598,8 +598,8 @@ mod win32_app {
         unsafe fn update_focus_styles(&mut self) {
             let focus = GetFocus();
             let handles = &self.controls_hwnd;
-            let focused_column = if focus == handles.monitors {
-                handles.monitors_label
+            let focused_column = if focus == handles.displays {
+                handles.displays_label
             } else if focus == handles.controls {
                 handles.controls_label
             } else if is_setting_focus(self, focus) {
@@ -611,8 +611,8 @@ mod win32_app {
             if focused_column != self.focused_column {
                 for (label, font) in [
                     (
-                        handles.monitors_label,
-                        if focused_column == handles.monitors_label {
+                        handles.displays_label,
+                        if focused_column == handles.displays_label {
                             self.bold_font
                         } else {
                             self.font
@@ -661,18 +661,18 @@ mod win32_app {
         thread::spawn(move || {
             while let Ok(command) = command_rx.recv() {
                 match command {
-                    WorkerCommand::LoadMonitors => match get_monitor_list() {
-                        Ok(monitors) => {
-                            let _ = event_tx.send(WorkerEvent::MonitorsLoaded(monitors));
+                    WorkerCommand::LoadDisplays => match get_display_list() {
+                        Ok(displays) => {
+                            let _ = event_tx.send(WorkerEvent::DisplaysLoaded(displays));
                         }
                         Err(error) => {
                             let _ = event_tx.send(WorkerEvent::Error(error.to_string()));
                         }
                     },
-                    WorkerCommand::LoadControls(monitor) => match get_monitor_controls(&monitor) {
+                    WorkerCommand::LoadControls(display) => match get_display_controls(&display) {
                         Ok(controls) => {
                             let _ = event_tx.send(WorkerEvent::ControlsLoaded {
-                                monitor_id: monitor.id,
+                                display_id: display.id,
                                 controls,
                             });
                         }
@@ -680,13 +680,13 @@ mod win32_app {
                             let _ = event_tx.send(WorkerEvent::Error(error.to_string()));
                         }
                     },
-                    WorkerCommand::ApplyControl(monitor, control, val) => {
-                        match set_monitor_control(&monitor, &control, val) {
+                    WorkerCommand::ApplyControl(display, control, val) => {
+                        match set_display_control(&display, &control, val) {
                             Ok(_updated) if control.id == CTRL_ID_RESTORE_DEFAULTS => {
-                                match get_monitor_controls(&monitor) {
+                                match get_display_controls(&display) {
                                     Ok(controls) => {
                                         let _ = event_tx.send(WorkerEvent::ControlsLoaded {
-                                            monitor_id: monitor.id,
+                                            display_id: display.id,
                                             controls,
                                         });
                                     }
@@ -699,7 +699,7 @@ mod win32_app {
                             }
                             Ok(updated) => {
                                 let _ = event_tx.send(WorkerEvent::ControlApplied {
-                                    monitor_id: monitor.id,
+                                    display_id: display.id,
                                     control_id: control.id,
                                     applied_val: updated.val,
                                 });
@@ -709,12 +709,12 @@ mod win32_app {
                             }
                         }
                     }
-                    WorkerCommand::RevertControls(monitor, items) => {
+                    WorkerCommand::RevertControls(display, items) => {
                         let mut reverted = Vec::new();
                         let mut first_error = None;
                         let mut reload_controls = false;
                         for (control, value) in items {
-                            match set_monitor_control(&monitor, &control, value) {
+                            match set_display_control(&display, &control, value) {
                                 Ok(_) => {
                                     if control.id == CTRL_ID_RESOLUTION {
                                         reload_controls = true;
@@ -729,7 +729,7 @@ mod win32_app {
                             }
                         }
                         let _ = event_tx.send(WorkerEvent::ControlsReverted {
-                            monitor_id: monitor.id,
+                            display_id: display.id,
                             reverted,
                             error: first_error,
                             reload_controls,
@@ -794,7 +794,7 @@ mod win32_app {
                 return Err("Could not create the application window.".into());
             }
             ShowWindow(hwnd, SW_SHOW);
-            SetFocus((*state).controls_hwnd.monitors);
+            SetFocus((*state).controls_hwnd.displays);
             (*state).update_focus_styles();
             UpdateWindow(hwnd);
 
@@ -844,17 +844,17 @@ mod win32_app {
             key if key == VK_LEFT as WPARAM => {
                 let focus = GetFocus();
                 if focus == state.controls_hwnd.controls {
-                    SetFocus(state.controls_hwnd.monitors);
+                    SetFocus(state.controls_hwnd.displays);
                 } else if is_setting_focus(state, focus) {
                     SetFocus(state.controls_hwnd.controls);
-                } else if focus != state.controls_hwnd.monitors {
+                } else if focus != state.controls_hwnd.displays {
                     return false;
                 }
                 true
             }
             key if key == VK_RIGHT as WPARAM => {
                 let focus = GetFocus();
-                if focus == state.controls_hwnd.monitors {
+                if focus == state.controls_hwnd.displays {
                     SetFocus(state.controls_hwnd.controls);
                 } else if focus == state.controls_hwnd.controls {
                     SetFocus(setting_focus(state));
@@ -865,8 +865,8 @@ mod win32_app {
             }
             key if key == VK_RETURN as WPARAM => {
                 let focus = GetFocus();
-                if focus == state.controls_hwnd.monitors {
-                    if !state.monitors.is_empty() {
+                if focus == state.controls_hwnd.displays {
+                    if !state.displays.is_empty() {
                         SetFocus(state.controls_hwnd.controls);
                     }
                     true
@@ -884,11 +884,11 @@ mod win32_app {
             }
             key if key == VK_ESCAPE as WPARAM => {
                 let focus = GetFocus();
-                if focus == state.controls_hwnd.monitors {
+                if focus == state.controls_hwnd.displays {
                     DestroyWindow(hwnd);
                     true
                 } else if focus == state.controls_hwnd.controls {
-                    SetFocus(state.controls_hwnd.monitors);
+                    SetFocus(state.controls_hwnd.displays);
                     true
                 } else if is_setting_focus(state, focus) {
                     if let Some(control) = state.controls.get_mut(state.selected_control) {
@@ -917,8 +917,8 @@ mod win32_app {
 
     fn setting_focus(state: &AppState) -> HWND {
         match state.current_control().map(|control| &control.control) {
-            Some(Some(MonitorControlType::Radio(_))) => state.controls_hwnd.options,
-            Some(Some(MonitorControlType::Bar(_))) => state.controls_hwnd.trackbar,
+            Some(Some(DisplayControlType::Radio(_))) => state.controls_hwnd.options,
+            Some(Some(DisplayControlType::Bar(_))) => state.controls_hwnd.trackbar,
             Some(None) => state.controls_hwnd.information,
             None => state.controls_hwnd.apply,
         }
@@ -982,7 +982,7 @@ mod win32_app {
                 state.hwnd = hwnd;
                 create_controls(state);
                 SetTimer(hwnd, TIMER_ID, 50, None);
-                state.send(WorkerCommand::LoadMonitors, "Loading monitors...".into());
+                state.send(WorkerCommand::LoadDisplays, "Loading displays...".into());
                 0
             }
             WM_SIZE => {
@@ -1010,7 +1010,7 @@ mod win32_app {
             WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC => {
                 let control = lparam as HWND;
                 let dim = state.busy
-                    && (control == state.controls_hwnd.monitors
+                    && (control == state.controls_hwnd.displays
                         || control == state.controls_hwnd.controls);
                 control_color(
                     wparam as HDC,
@@ -1030,7 +1030,7 @@ mod win32_app {
                             state
                                 .current_control()
                                 .and_then(|control| match &control.control {
-                                    Some(MonitorControlType::Bar(bar)) => Some((bar.min, bar.max)),
+                                    Some(DisplayControlType::Bar(bar)) => Some((bar.min, bar.max)),
                                     _ => None,
                                 });
                         if let Some((min, max)) = range {
@@ -1068,7 +1068,7 @@ mod win32_app {
         let parent = state.hwnd;
         let mut handles = Controls::default();
         handles.status = child(parent, STATUSCLASSNAME, "", ID_STATUS, SBARS_SIZEGRIP);
-        handles.monitors_label = child(parent, "STATIC", "Monitors", ID_MONITORS_LABEL, SS_LEFT);
+        handles.displays_label = child(parent, "STATIC", "Displays", ID_DISPLAYS_LABEL, SS_LEFT);
         handles.controls_label = child(parent, "STATIC", "Controls", ID_CONTROLS_LABEL, SS_LEFT);
         handles.setting_label = child(parent, "STATIC", "Setting", ID_SETTING_LABEL, SS_LEFT);
         handles.control_name = child(
@@ -1078,11 +1078,11 @@ mod win32_app {
             ID_CONTROL_NAME,
             SS_LEFT,
         );
-        handles.monitors = child(
+        handles.displays = child(
             parent,
             "LISTBOX",
             "",
-            ID_MONITORS,
+            ID_DISPLAYS,
             LBS_NOTIFY | WS_VSCROLL | WS_BORDER | WS_TABSTOP,
         );
         handles.controls = child(
@@ -1145,11 +1145,11 @@ mod win32_app {
         );
         for control in [
             handles.status,
-            handles.monitors_label,
+            handles.displays_label,
             handles.controls_label,
             handles.setting_label,
             handles.control_name,
-            handles.monitors,
+            handles.displays,
             handles.controls,
             handles.options,
             handles.trackbar,
@@ -1214,7 +1214,7 @@ mod win32_app {
         let list_height = content_height - label_height;
 
         MoveWindow(
-            c.monitors_label,
+            c.displays_label,
             first_x,
             content_top,
             first_width,
@@ -1237,7 +1237,7 @@ mod win32_app {
             label_height,
             1,
         );
-        MoveWindow(c.monitors, first_x, list_y, first_width, list_height, 1);
+        MoveWindow(c.displays, first_x, list_y, first_width, list_height, 1);
         MoveWindow(c.controls, second_x, list_y, second_width, list_height, 1);
         MoveWindow(c.control_name, third_x, list_y, third_width, 28, 1);
         let apply_top = content_bottom - 38;
@@ -1297,10 +1297,10 @@ mod win32_app {
         let id = loword(wparam);
         let notification = hiword(wparam);
         match id as i32 {
-            ID_MONITORS if notification == LBN_SELCHANGE as u16 && !state.busy => {
-                let selected = SendMessageW(state.controls_hwnd.monitors, LB_GETCURSEL, 0, 0);
+            ID_DISPLAYS if notification == LBN_SELCHANGE as u16 && !state.busy => {
+                let selected = SendMessageW(state.controls_hwnd.displays, LB_GETCURSEL, 0, 0);
                 if selected >= 0 {
-                    state.select_monitor(selected as usize);
+                    state.select_display(selected as usize);
                 }
             }
             ID_CONTROLS if notification == LBN_SELCHANGE as u16 && !state.busy => {
@@ -1312,8 +1312,8 @@ mod win32_app {
             ID_OPTIONS if notification == LBN_SELCHANGE as u16 && !state.busy => {
                 let selected = SendMessageW(state.controls_hwnd.options, LB_GETCURSEL, 0, 0);
                 if selected >= 0 {
-                    if let Some(MonitorControl {
-                        control: Some(MonitorControlType::Radio(radio)),
+                    if let Some(DisplayControl {
+                        control: Some(DisplayControlType::Radio(radio)),
                         ..
                     }) = state.controls.get(state.selected_control)
                     {
@@ -1324,7 +1324,7 @@ mod win32_app {
                 }
             }
             ID_APPLY if notification == BN_CLICKED as u16 => state.apply_selected(),
-            ID_REFRESH if notification == BN_CLICKED as u16 => state.refresh_monitors(),
+            ID_REFRESH if notification == BN_CLICKED as u16 => state.refresh_displays(),
             ID_REVERT if notification == BN_CLICKED as u16 => state.revert(),
             ID_QUIT if notification == BN_CLICKED as u16 => {
                 DestroyWindow(state.hwnd);

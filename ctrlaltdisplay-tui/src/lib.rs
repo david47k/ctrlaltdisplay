@@ -16,7 +16,7 @@ use crossterm::{
 };
 use ratatui::{backend::CrosstermBackend, layout::Rect, Terminal};
 
-use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_RESTORE_DEFAULTS};
+use ctrlaltdisplay_core::{DisplayControlType, CTRL_ID_RESTORE_DEFAULTS};
 
 use crate::app::{AppState, FocusPane};
 use crate::worker::{spawn_worker, WorkerCommand};
@@ -54,14 +54,14 @@ pub fn run() -> io::Result<()> {
 
 fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -> io::Result<()> {
     let worker = spawn_worker();
-    let _ = worker.tx.send(WorkerCommand::LoadMonitors);
+    let _ = worker.tx.send(WorkerCommand::LoadDisplays);
 
     let mut app = AppState::new_with_debug(debug);
 
     while !app.should_quit {
         while let Ok(evt) = worker.rx.try_recv() {
-            if let Some(monitor_to_load) = app.handle_worker_event(evt) {
-                let _ = worker.tx.send(WorkerCommand::LoadControls(monitor_to_load));
+            if let Some(display_to_load) = app.handle_worker_event(evt) {
+                let _ = worker.tx.send(WorkerCommand::LoadControls(display_to_load));
             }
         }
 
@@ -88,8 +88,8 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         }
                         KeyCode::Char('r') | KeyCode::Char('R') if is_press && !app.busy => {
                             app.busy = true;
-                            app.status_msg = "Refreshing monitors...".into();
-                            let _ = worker.tx.send(WorkerCommand::LoadMonitors);
+                            app.status_msg = "Refreshing displays...".into();
+                            let _ = worker.tx.send(WorkerCommand::LoadDisplays);
                         }
                         KeyCode::Char('v') | KeyCode::Char('V') if is_press && !app.busy => {
                             if let Some((mon, items)) = app.prepare_revert() {
@@ -98,7 +98,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         }
                         KeyCode::F(5) if is_press && !app.busy => {
                             if let (Some(mon), Some(ctrl)) = (
-                                app.current_monitor().cloned(),
+                                app.current_display().cloned(),
                                 app.current_control().cloned(),
                             ) {
                                 app.busy = true;
@@ -111,7 +111,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         KeyCode::Enter if is_press => {
                             if app.handle_enter_focus() && !app.busy {
                                 if let (Some(mon), Some(ctrl)) = (
-                                    app.current_monitor().cloned(),
+                                    app.current_display().cloned(),
                                     app.current_control().cloned(),
                                 ) {
                                     if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
@@ -127,12 +127,12 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                             }
                         }
                         KeyCode::Up => match app.focus {
-                            FocusPane::MonitorList => {
-                                if app.selected_monitor > 0 {
-                                    app.selected_monitor -= 1;
+                            FocusPane::DisplayList => {
+                                if app.selected_display > 0 {
+                                    app.selected_display -= 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    if let Some(m) = app.current_monitor().cloned() {
+                                    if let Some(m) = app.current_display().cloned() {
                                         app.busy = true;
                                         app.status_msg = format!("Loading {}...", m.name);
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
@@ -148,20 +148,20 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                             FocusPane::ControlSetting => {
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
-                                        Some(MonitorControlType::Radio(_)) => app.move_radio_up(),
-                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(step),
+                                        Some(DisplayControlType::Radio(_)) => app.move_radio_up(),
+                                        Some(DisplayControlType::Bar(_)) => app.adjust_bar(step),
                                         None => {}
                                     }
                                 }
                             }
                         },
                         KeyCode::Down => match app.focus {
-                            FocusPane::MonitorList => {
-                                if app.selected_monitor + 1 < app.monitors.len() {
-                                    app.selected_monitor += 1;
+                            FocusPane::DisplayList => {
+                                if app.selected_display + 1 < app.displays.len() {
+                                    app.selected_display += 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    if let Some(m) = app.current_monitor().cloned() {
+                                    if let Some(m) = app.current_display().cloned() {
                                         app.busy = true;
                                         app.status_msg = format!("Loading {}...", m.name);
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
@@ -177,8 +177,8 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                             FocusPane::ControlSetting => {
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
-                                        Some(MonitorControlType::Radio(_)) => app.move_radio_down(),
-                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(-step),
+                                        Some(DisplayControlType::Radio(_)) => app.move_radio_down(),
+                                        Some(DisplayControlType::Bar(_)) => app.adjust_bar(-step),
                                         None => {}
                                     }
                                 }
@@ -207,13 +207,13 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                         match action {
                             ui::MouseAction::None => {}
                             ui::MouseAction::Focus(focus) => app.set_focus(focus),
-                            ui::MouseAction::SelectMonitor(index) => {
-                                app.set_focus(FocusPane::MonitorList);
-                                if index < app.monitors.len() && index != app.selected_monitor {
-                                    app.selected_monitor = index;
+                            ui::MouseAction::SelectDisplay(index) => {
+                                app.set_focus(FocusPane::DisplayList);
+                                if index < app.displays.len() && index != app.selected_display {
+                                    app.selected_display = index;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    if let Some(m) = app.current_monitor().cloned() {
+                                    if let Some(m) = app.current_display().cloned() {
                                         app.busy = true;
                                         app.status_msg = format!("Loading {}...", m.name);
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
@@ -242,7 +242,7 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 app.set_focus(FocusPane::ControlSetting);
                                 if !app.busy {
                                     if let (Some(mon), Some(ctrl)) = (
-                                        app.current_monitor().cloned(),
+                                        app.current_display().cloned(),
                                         app.current_control().cloned(),
                                     ) {
                                         if ctrl.modified || ctrl.id == CTRL_ID_RESTORE_DEFAULTS {
@@ -260,8 +260,8 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                             ui::MouseAction::Refresh => {
                                 if !app.busy {
                                     app.busy = true;
-                                    app.status_msg = "Refreshing monitors...".into();
-                                    let _ = worker.tx.send(WorkerCommand::LoadMonitors);
+                                    app.status_msg = "Refreshing displays...".into();
+                                    let _ = worker.tx.send(WorkerCommand::LoadDisplays);
                                 }
                             }
                             ui::MouseAction::Revert => {
@@ -287,25 +287,25 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                     app.sync_radio_cursor();
                                 }
                             }
-                            ui::MouseAction::ScrollMonitorUp => {
-                                app.set_focus(FocusPane::MonitorList);
-                                if app.selected_monitor > 0 {
-                                    app.selected_monitor -= 1;
+                            ui::MouseAction::ScrollDisplayUp => {
+                                app.set_focus(FocusPane::DisplayList);
+                                if app.selected_display > 0 {
+                                    app.selected_display -= 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    if let Some(m) = app.current_monitor().cloned() {
+                                    if let Some(m) = app.current_display().cloned() {
                                         app.busy = true;
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
                                     }
                                 }
                             }
-                            ui::MouseAction::ScrollMonitorDown => {
-                                app.set_focus(FocusPane::MonitorList);
-                                if app.selected_monitor + 1 < app.monitors.len() {
-                                    app.selected_monitor += 1;
+                            ui::MouseAction::ScrollDisplayDown => {
+                                app.set_focus(FocusPane::DisplayList);
+                                if app.selected_display + 1 < app.displays.len() {
+                                    app.selected_display += 1;
                                     app.controls.clear();
                                     app.selected_control = 0;
-                                    if let Some(m) = app.current_monitor().cloned() {
+                                    if let Some(m) = app.current_display().cloned() {
                                         app.busy = true;
                                         let _ = worker.tx.send(WorkerCommand::LoadControls(m));
                                     }
@@ -315,8 +315,8 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 app.set_focus(FocusPane::ControlSetting);
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
-                                        Some(MonitorControlType::Radio(_)) => app.move_radio_up(),
-                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(1),
+                                        Some(DisplayControlType::Radio(_)) => app.move_radio_up(),
+                                        Some(DisplayControlType::Bar(_)) => app.adjust_bar(1),
                                         None => {}
                                     }
                                 }
@@ -325,8 +325,8 @@ fn run_app(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>, debug: bool) -
                                 app.set_focus(FocusPane::ControlSetting);
                                 if let Some(ctrl) = app.current_control() {
                                     match &ctrl.control {
-                                        Some(MonitorControlType::Radio(_)) => app.move_radio_down(),
-                                        Some(MonitorControlType::Bar(_)) => app.adjust_bar(-1),
+                                        Some(DisplayControlType::Radio(_)) => app.move_radio_down(),
+                                        Some(DisplayControlType::Bar(_)) => app.adjust_bar(-1),
                                         None => {}
                                     }
                                 }

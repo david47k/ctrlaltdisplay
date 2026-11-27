@@ -2,35 +2,35 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 
 use ctrlaltdisplay_core::{
-    get_monitor_controls, get_monitor_list, refresh_monitor_control, set_monitor_control, Monitor,
-    MonitorControl, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
+    get_display_control, get_display_controls, get_display_list, set_display_control, Display,
+    DisplayControl, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
 };
 
 pub enum WorkerCommand {
-    LoadMonitors,
-    LoadControls(Monitor),
-    RefreshControl(Monitor, MonitorControl),
-    ApplyControl(Monitor, MonitorControl, u32),
-    RevertControls(Monitor, Vec<(MonitorControl, u32)>),
+    LoadDisplays,
+    LoadControls(Display),
+    RefreshControl(Display, DisplayControl),
+    ApplyControl(Display, DisplayControl, u32),
+    RevertControls(Display, Vec<(DisplayControl, u32)>),
 }
 
 pub enum WorkerEvent {
-    MonitorsLoaded(Vec<Monitor>),
+    DisplaysLoaded(Vec<Display>),
     ControlsLoaded {
-        monitor_id: String,
-        controls: Vec<MonitorControl>,
+        display_id: String,
+        controls: Vec<DisplayControl>,
     },
     ControlRefreshed {
-        monitor_id: String,
-        control: MonitorControl,
+        display_id: String,
+        control: DisplayControl,
     },
     ControlApplied {
-        monitor_id: String,
+        display_id: String,
         control_id: u32,
         applied_val: u32,
     },
     ControlsReverted {
-        monitor_id: String,
+        display_id: String,
         reverted: Vec<(u32, u32)>,
         error: Option<String>,
         reload_controls: bool,
@@ -50,20 +50,20 @@ pub fn spawn_worker() -> WorkerHandle {
     thread::spawn(move || {
         while let Ok(cmd) = cmd_rx.recv() {
             match cmd {
-                WorkerCommand::LoadMonitors => match get_monitor_list() {
-                    Ok(monitors) => {
-                        let _ = evt_tx.send(WorkerEvent::MonitorsLoaded(monitors));
+                WorkerCommand::LoadDisplays => match get_display_list() {
+                    Ok(displays) => {
+                        let _ = evt_tx.send(WorkerEvent::DisplaysLoaded(displays));
                     }
                     Err(e) => {
                         let _ = evt_tx.send(WorkerEvent::Error(e.to_string()));
                     }
                 },
-                WorkerCommand::LoadControls(monitor) => {
-                    let monitor_id = monitor.id.clone();
-                    match get_monitor_controls(&monitor) {
+                WorkerCommand::LoadControls(display) => {
+                    let display_id = display.id.clone();
+                    match get_display_controls(&display) {
                         Ok(controls) => {
                             let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
-                                monitor_id,
+                                display_id,
                                 controls,
                             });
                         }
@@ -72,12 +72,12 @@ pub fn spawn_worker() -> WorkerHandle {
                         }
                     }
                 }
-                WorkerCommand::RefreshControl(monitor, control) => {
-                    let monitor_id = monitor.id.clone();
-                    match refresh_monitor_control(&monitor, &control) {
+                WorkerCommand::RefreshControl(display, control) => {
+                    let display_id = display.id.clone();
+                    match get_display_control(&display, &control) {
                         Ok(updated) => {
                             let _ = evt_tx.send(WorkerEvent::ControlRefreshed {
-                                monitor_id,
+                                display_id,
                                 control: updated,
                             });
                         }
@@ -86,16 +86,16 @@ pub fn spawn_worker() -> WorkerHandle {
                         }
                     }
                 }
-                WorkerCommand::ApplyControl(monitor, control, val) => {
-                    let monitor_id = monitor.id.clone();
+                WorkerCommand::ApplyControl(display, control, val) => {
+                    let display_id = display.id.clone();
                     let control_id = control.id;
-                    match set_monitor_control(&monitor, &control, val) {
+                    match set_display_control(&display, &control, val) {
                         Ok(refreshed) => {
                             if control_id == CTRL_ID_RESTORE_DEFAULTS {
-                                match get_monitor_controls(&monitor) {
+                                match get_display_controls(&display) {
                                     Ok(controls) => {
                                         let _ = evt_tx.send(WorkerEvent::ControlsLoaded {
-                                            monitor_id,
+                                            display_id,
                                             controls,
                                         });
                                     }
@@ -107,7 +107,7 @@ pub fn spawn_worker() -> WorkerHandle {
                                 }
                             } else {
                                 let _ = evt_tx.send(WorkerEvent::ControlApplied {
-                                    monitor_id,
+                                    display_id,
                                     control_id,
                                     applied_val: refreshed.val,
                                 });
@@ -118,14 +118,14 @@ pub fn spawn_worker() -> WorkerHandle {
                         }
                     }
                 }
-                WorkerCommand::RevertControls(monitor, items) => {
-                    let monitor_id = monitor.id.clone();
+                WorkerCommand::RevertControls(display, items) => {
+                    let display_id = display.id.clone();
                     let mut reverted = Vec::new();
                     let mut first_error = None;
                     let mut reload_controls = false;
                     for (control, val) in items {
                         let control_id = control.id;
-                        match set_monitor_control(&monitor, &control, val) {
+                        match set_display_control(&display, &control, val) {
                             Ok(_) => {
                                 if control_id == CTRL_ID_RESOLUTION {
                                     reload_controls = true;
@@ -140,7 +140,7 @@ pub fn spawn_worker() -> WorkerHandle {
                         }
                     }
                     let _ = evt_tx.send(WorkerEvent::ControlsReverted {
-                        monitor_id,
+                        display_id,
                         reverted,
                         error: first_error,
                         reload_controls,

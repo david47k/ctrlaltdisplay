@@ -1,11 +1,11 @@
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum MonitorError {
-    #[error("monitor not found: {0}")]
-    MonitorNotFound(String),
+pub enum DisplayError {
+    #[error("display not found: {0}")]
+    DisplayNotFound(String),
 
-    #[error("control {0:#04x} is not supported on this monitor")]
+    #[error("control {0:#04x} is not supported on this display")]
     UnsupportedControl(u32),
 
     #[error("value {val} is out of range ({min}..={max}) for control {control}")]

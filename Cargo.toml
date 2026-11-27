@@ -38,10 +38,6 @@ ctrlaltdisplay-core = { path = "ctrlaltdisplay-core" }
 ctrlaltdisplay-gui = { path = "ctrlaltdisplay-gui" }
 ctrlaltdisplay-tui = { path = "ctrlaltdisplay-tui" }
 
-[[bin]]
-name = "ctrlaltdisplay-gui"
-path = "src/bin/gui.rs"
-
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3", features = [
     "consoleapi",

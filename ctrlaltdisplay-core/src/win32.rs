@@ -20,55 +20,53 @@ use windows::Win32::Graphics::Gdi::{
     DM_PELSHEIGHT, DM_PELSWIDTH, ENUM_CURRENT_SETTINGS, ENUM_DISPLAY_SETTINGS_FLAGS,
     ENUM_DISPLAY_SETTINGS_MODE, HDC, HMONITOR, MONITORINFOEXW,
 };
-use windows::Win32::System::Registry::{
-    RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY,
-};
+use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_BINARY};
 
-use crate::db::{default_standard_vcps, MonitorDatabase};
-use crate::error::MonitorError;
+use crate::db::{default_standard_vcps, DisplayDatabase};
+use crate::error::DisplayError;
 use crate::types::{
-    restore_defaults_control, Monitor, MonitorControl, MonitorControlRadio, MonitorControlType,
+    restore_defaults_control, Display, DisplayControl, DisplayControlRadio, DisplayControlType,
     RadioControlOption, CTRL_ID_INFORMATION, CTRL_ID_REFRESH_RATE, CTRL_ID_RESOLUTION,
     CTRL_ID_RESTORE_DEFAULTS, DEFAULT_VCP_WRITE_DELAY_MS,
 };
 
-struct PhysicalMonitorGuard {
-    monitors: Vec<PHYSICAL_MONITOR>,
+struct PhysicalDisplayGuard {
+    displays: Vec<PHYSICAL_MONITOR>,
 }
 
-impl PhysicalMonitorGuard {
-    fn from_hmonitor(hmon: HMONITOR) -> Result<Self, MonitorError> {
+impl PhysicalDisplayGuard {
+    fn from_display_handle(display_handle: HMONITOR) -> Result<Self, DisplayError> {
         let mut count: u32 = 0;
         unsafe {
-            GetNumberOfPhysicalMonitorsFromHMONITOR(hmon, &mut count).map_err(|e| {
-                MonitorError::Win32 {
+            GetNumberOfPhysicalMonitorsFromHMONITOR(display_handle, &mut count).map_err(|e| {
+                DisplayError::Win32 {
                     api: "GetNumberOfPhysicalMonitorsFromHMONITOR",
                     message: e.to_string(),
                 }
             })?;
         }
-        let mut monitors = vec![PHYSICAL_MONITOR::default(); count as usize];
+        let mut displays = vec![PHYSICAL_MONITOR::default(); count as usize];
         if count > 0 {
             unsafe {
-                GetPhysicalMonitorsFromHMONITOR(hmon, &mut monitors).map_err(|e| {
-                    MonitorError::Win32 {
+                GetPhysicalMonitorsFromHMONITOR(display_handle, &mut displays).map_err(|e| {
+                    DisplayError::Win32 {
                         api: "GetPhysicalMonitorsFromHMONITOR",
                         message: e.to_string(),
                     }
                 })?;
             }
         }
-        Ok(Self { monitors })
+        Ok(Self { displays })
     }
 
     fn handle_at(&self, idx: usize) -> Option<HANDLE> {
-        self.monitors.get(idx).map(|m| m.hPhysicalMonitor)
+        self.displays.get(idx).map(|m| m.hPhysicalMonitor)
     }
 }
 
-impl Drop for PhysicalMonitorGuard {
+impl Drop for PhysicalDisplayGuard {
     fn drop(&mut self) {
-        for pm in &self.monitors {
+        for pm in &self.displays {
             unsafe {
                 let _ = DestroyPhysicalMonitor(pm.hPhysicalMonitor);
             }
@@ -76,16 +74,16 @@ impl Drop for PhysicalMonitorGuard {
     }
 }
 
-pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
-    let mut hmonitors: Vec<HMONITOR> = Vec::new();
+pub fn enumerate_displays() -> Result<Vec<Display>, DisplayError> {
+    let mut display_handles: Vec<HMONITOR> = Vec::new();
     unsafe extern "system" fn enum_proc(
-        hmon: HMONITOR,
+        display_handle: HMONITOR,
         _hdc: HDC,
         _rect: *mut RECT,
         lparam: LPARAM,
     ) -> BOOL {
         let vec = &mut *(lparam.0 as *mut Vec<HMONITOR>);
-        vec.push(hmon);
+        vec.push(display_handle);
         BOOL(1)
     }
 
@@ -94,34 +92,34 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
             HDC::default(),
             None,
             Some(enum_proc),
-            LPARAM(&mut hmonitors as *mut Vec<HMONITOR> as isize),
+            LPARAM(&mut display_handles as *mut Vec<HMONITOR> as isize),
         );
         if !ok.as_bool() {
-            return Err(MonitorError::Win32 {
+            return Err(DisplayError::Win32 {
                 api: "EnumDisplayMonitors",
-                message: "failed to enumerate display monitors".into(),
+                message: "failed to enumerate displays".into(),
             });
         }
     }
 
     let ccd_targets = query_ccd_target_names().unwrap_or_default();
-    let db = MonitorDatabase::load()?;
+    let db = DisplayDatabase::load()?;
     let mut result = Vec::new();
 
-    for hmon in hmonitors {
+    for display_handle in display_handles {
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
         unsafe {
-            if !GetMonitorInfoW(hmon, &mut info as *mut _ as *mut _).as_bool() {
+            if !GetMonitorInfoW(display_handle, &mut info as *mut _ as *mut _).as_bool() {
                 continue;
             }
         }
         let gdi_device_name = utf16_to_string(&info.szDevice);
         let targets_for_gdi = ccd_targets.get(&gdi_device_name);
 
-        match PhysicalMonitorGuard::from_hmonitor(hmon) {
-            Ok(guard) if !guard.monitors.is_empty() => {
-                for (phys_idx, pm) in guard.monitors.iter().enumerate() {
+        match PhysicalDisplayGuard::from_display_handle(display_handle) {
+            Ok(guard) if !guard.displays.is_empty() => {
+                for (phys_idx, pm) in guard.displays.iter().enumerate() {
                     let desc_buf = pm.szPhysicalMonitorDescription;
                     let fallback_desc = utf16_to_string(&desc_buf);
                     let (pnp_id, friendly_name, serial_number) = targets_for_gdi
@@ -145,7 +143,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                         .map(|p| p.vcp_write_delay_ms)
                         .unwrap_or(DEFAULT_VCP_WRITE_DELAY_MS);
 
-                    result.push(Monitor {
+                    result.push(Display {
                         id: format!("{gdi_device_name}#{pnp_id}#{phys_idx}"),
                         pnp_id,
                         name,
@@ -155,7 +153,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                         manufacturer,
                         serial_number,
                         physical_index: phys_idx,
-                        hmonitor_raw: hmon.0 as isize,
+                        display_handle_raw: display_handle.0 as isize,
                     });
                 }
             }
@@ -177,7 +175,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                     .map(|p| p.vcp_write_delay_ms)
                     .unwrap_or(DEFAULT_VCP_WRITE_DELAY_MS);
 
-                result.push(Monitor {
+                result.push(Display {
                     id: format!("{gdi_device_name}#{pnp_id}#0"),
                     pnp_id,
                     name,
@@ -187,7 +185,7 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
                     manufacturer,
                     serial_number,
                     physical_index: 0,
-                    hmonitor_raw: hmon.0 as isize,
+                    display_handle_raw: display_handle.0 as isize,
                 });
             }
         }
@@ -196,15 +194,15 @@ pub fn enumerate_monitors() -> Result<Vec<Monitor>, MonitorError> {
     Ok(result)
 }
 
-pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorError> {
-    let db = MonitorDatabase::load()?;
+pub fn load_controls(display: &Display) -> Result<Vec<DisplayControl>, DisplayError> {
+    let db = DisplayDatabase::load()?;
 
     let mut controls = Vec::new();
 
     // 1. Information (type: none)
-    controls.push(MonitorControl {
+    controls.push(DisplayControl {
         name: "Information".into(),
-        desc: "".into(),                // Information doesn't need a control description, as it is just a display of the monitor's properties.
+        desc: "".into(), // Information doesn't need a control description, as it is just a display of the display's properties.
         id: CTRL_ID_INFORMATION,
         old_val: 0,
         val: 0,
@@ -213,29 +211,25 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
     });
 
     // 2. Windows DisplayConfig/GDI Resolution & Refresh Rate
-    let (res_ctrl, hz_ctrl) = build_display_mode_controls(&monitor.gdi_device_name)?;
+    let (res_ctrl, hz_ctrl) = build_display_mode_controls(&display.gdi_device_name)?;
     controls.push(res_ctrl);
     controls.push(hz_ctrl);
 
     // 3. DDC/CI VCP controls from PnP DB (or standard fallback)
-    if monitor.comm_method != "GDI Only" {
-        let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
-        if let Ok(guard) = PhysicalMonitorGuard::from_hmonitor(hmon) {
-            if let Some(handle) = guard.handle_at(monitor.physical_index) {
+    if display.comm_method != "GDI Only" {
+        let display_handle = HMONITOR(display.display_handle_raw as *mut _);
+        if let Ok(guard) = PhysicalDisplayGuard::from_display_handle(display_handle) {
+            if let Some(handle) = guard.handle_at(display.physical_index) {
                 let defs = db
-                    .get(&monitor.pnp_id)
+                    .get(&display.pnp_id)
                     .map(|p| p.controls.clone())
                     .unwrap_or_else(default_standard_vcps);
 
                 for def in defs {
                     if let Ok((cur, max)) = read_vcp(handle, def.vcp as u8) {
-                        let effective_max = if max == 0 {
-                            cur.max(100)
-                        } else {
-                            max.max(cur)
-                        };
+                        let effective_max = if max == 0 { cur.max(100) } else { max.max(cur) };
                         let ctrl_type = def.to_control_type(0, effective_max);
-                        controls.push(MonitorControl {
+                        controls.push(DisplayControl {
                             name: def.name,
                             desc: def.desc,
                             id: def.vcp,
@@ -255,14 +249,14 @@ pub fn load_controls(monitor: &Monitor) -> Result<Vec<MonitorControl>, MonitorEr
 }
 
 pub fn refresh_control(
-    monitor: &Monitor,
-    control: &MonitorControl,
-) -> Result<MonitorControl, MonitorError> {
+    display: &Display,
+    control: &DisplayControl,
+) -> Result<DisplayControl, DisplayError> {
     let mut updated = control.clone();
     match control.id {
         CTRL_ID_INFORMATION | CTRL_ID_RESTORE_DEFAULTS => Ok(updated),
         CTRL_ID_RESOLUTION | CTRL_ID_REFRESH_RATE => {
-            let (res_ctrl, hz_ctrl) = build_display_mode_controls(&monitor.gdi_device_name)?;
+            let (res_ctrl, hz_ctrl) = build_display_mode_controls(&display.gdi_device_name)?;
             Ok(if control.id == CTRL_ID_RESOLUTION {
                 res_ctrl
             } else {
@@ -270,11 +264,11 @@ pub fn refresh_control(
             })
         }
         vcp => {
-            let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
-            let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
+            let display_handle = HMONITOR(display.display_handle_raw as *mut _);
+            let guard = PhysicalDisplayGuard::from_display_handle(display_handle)?;
             let handle = guard
-                .handle_at(monitor.physical_index)
-                .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
+                .handle_at(display.physical_index)
+                .ok_or_else(|| DisplayError::DisplayNotFound(display.id.clone()))?;
             let (cur, _max) = read_vcp(handle, vcp as u8)?;
             updated.old_val = cur;
             updated.val = cur;
@@ -285,36 +279,36 @@ pub fn refresh_control(
 }
 
 pub fn apply_control(
-    monitor: &Monitor,
-    control: &MonitorControl,
+    display: &Display,
+    control: &DisplayControl,
     val: u32,
-) -> Result<MonitorControl, MonitorError> {
+) -> Result<DisplayControl, DisplayError> {
     let result = match control.id {
         CTRL_ID_INFORMATION => Ok(()),
-        CTRL_ID_RESTORE_DEFAULTS => write_vcp(monitor, val as u8, 1),
+        CTRL_ID_RESTORE_DEFAULTS => write_vcp(display, val as u8, 1),
         CTRL_ID_RESOLUTION => {
             let w = val >> 16;
             let h = val & 0xFFFF;
-            apply_display_mode(&monitor.gdi_device_name, Some((w, h)), None)
+            apply_display_mode(&display.gdi_device_name, Some((w, h)), None)
         }
-        CTRL_ID_REFRESH_RATE => apply_display_mode(&monitor.gdi_device_name, None, Some(val)),
-        vcp => write_vcp(monitor, vcp as u8, val),
+        CTRL_ID_REFRESH_RATE => apply_display_mode(&display.gdi_device_name, None, Some(val)),
+        vcp => write_vcp(display, vcp as u8, val),
     };
     result?;
-    std::thread::sleep(Duration::from_millis(monitor.vcp_write_delay_ms));
-    refresh_control(monitor, control)
+    std::thread::sleep(Duration::from_millis(display.vcp_write_delay_ms));
+    refresh_control(display, control)
 }
 
-fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> {
-    let hmon = HMONITOR(monitor.hmonitor_raw as *mut _);
-    let guard = PhysicalMonitorGuard::from_hmonitor(hmon)?;
+fn write_vcp(display: &Display, code: u8, val: u32) -> Result<(), DisplayError> {
+    let display_handle = HMONITOR(display.display_handle_raw as *mut _);
+    let guard = PhysicalDisplayGuard::from_display_handle(display_handle)?;
     let handle = guard
-        .handle_at(monitor.physical_index)
-        .ok_or_else(|| MonitorError::MonitorNotFound(monitor.id.clone()))?;
+        .handle_at(display.physical_index)
+        .ok_or_else(|| DisplayError::DisplayNotFound(display.id.clone()))?;
     let write_result = unsafe {
         let ok = SetVCPFeature(handle, code, val);
         if ok == 0 {
-            Err(MonitorError::Win32 {
+            Err(DisplayError::Win32 {
                 api: "SetVCPFeature",
                 message: format!("failed to write VCP {code:#04x} = {val}"),
             })
@@ -326,7 +320,7 @@ fn write_vcp(monitor: &Monitor, code: u8, val: u32) -> Result<(), MonitorError> 
     write_result
 }
 
-fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {
+fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), DisplayError> {
     let mut vcp_type = MC_VCP_CODE_TYPE::default();
     let mut current = 0u32;
     let mut maximum = 0u32;
@@ -339,7 +333,7 @@ fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {
             Some(&mut maximum),
         );
         if ok == 0 {
-            return Err(MonitorError::UnsupportedControl(code as u32));
+            return Err(DisplayError::UnsupportedControl(code as u32));
         }
     }
     Ok((current, maximum))
@@ -347,7 +341,7 @@ fn read_vcp(handle: HANDLE, code: u8) -> Result<(u32, u32), MonitorError> {
 
 fn build_display_mode_controls(
     gdi_device_name: &str,
-) -> Result<(MonitorControl, MonitorControl), MonitorError> {
+) -> Result<(DisplayControl, DisplayControl), DisplayError> {
     let device_wide = to_wide(gdi_device_name);
     let mut current_dm = DEVMODEW {
         dmSize: std::mem::size_of::<DEVMODEW>() as u16,
@@ -363,7 +357,7 @@ fn build_display_mode_controls(
         )
         .as_bool()
         {
-            return Err(MonitorError::Win32 {
+            return Err(DisplayError::Win32 {
                 api: "EnumDisplaySettingsExW",
                 message: format!("failed to read current mode for {gdi_device_name}"),
             });
@@ -423,26 +417,28 @@ fn build_display_mode_controls(
         })
         .collect();
 
-    let res_ctrl = MonitorControl {
+    let res_ctrl = DisplayControl {
         name: "Resolution".into(),
-        desc: "Sets desktop resolution via Windows EnumDisplaySettingsExW / ChangeDisplaySettingsExW.".into(),
+        desc:
+            "Sets desktop resolution via Windows EnumDisplaySettingsExW / ChangeDisplaySettingsExW."
+                .into(),
         id: CTRL_ID_RESOLUTION,
         old_val: cur_res_id,
         val: cur_res_id,
         modified: false,
-        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+        control: Some(DisplayControlType::Radio(DisplayControlRadio {
             radio_control_options: res_options,
         })),
     };
 
-    let hz_ctrl = MonitorControl {
+    let hz_ctrl = DisplayControl {
         name: "Refresh Rate".into(),
         desc: "Sets active refresh rate (Hz) for the current resolution via Windows GDI.".into(),
         id: CTRL_ID_REFRESH_RATE,
         old_val: cur_hz,
         val: cur_hz,
         modified: false,
-        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+        control: Some(DisplayControlType::Radio(DisplayControlRadio {
             radio_control_options: hz_options,
         })),
     };
@@ -454,7 +450,7 @@ fn apply_display_mode(
     gdi_device_name: &str,
     resolution: Option<(u32, u32)>,
     refresh_hz: Option<u32>,
-) -> Result<(), MonitorError> {
+) -> Result<(), DisplayError> {
     let device_wide = to_wide(gdi_device_name);
     let mut dm = DEVMODEW {
         dmSize: std::mem::size_of::<DEVMODEW>() as u16,
@@ -470,7 +466,7 @@ fn apply_display_mode(
         )
         .as_bool()
         {
-            return Err(MonitorError::Win32 {
+            return Err(DisplayError::Win32 {
                 api: "EnumDisplaySettingsExW",
                 message: "failed to read current mode".into(),
             });
@@ -510,25 +506,20 @@ fn apply_display_mode(
         };
     }
     if status != DISP_CHANGE_SUCCESSFUL {
-        return Err(MonitorError::DisplayModeFailed(status.0));
+        return Err(DisplayError::DisplayModeFailed(status.0));
     }
     Ok(())
 }
 
-fn query_ccd_target_names() -> Result<
-    HashMap<String, Vec<(String, String, Option<String>)>>,
-    MonitorError,
-> {
+fn query_ccd_target_names(
+) -> Result<HashMap<String, Vec<(String, String, Option<String>)>>, DisplayError> {
     let mut num_paths = 0u32;
     let mut num_modes = 0u32;
     unsafe {
-        let err = GetDisplayConfigBufferSizes(
-            QDC_ONLY_ACTIVE_PATHS,
-            &mut num_paths,
-            &mut num_modes,
-        );
+        let err =
+            GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut num_paths, &mut num_modes);
         if err != ERROR_SUCCESS {
-            return Err(MonitorError::Win32 {
+            return Err(DisplayError::Win32 {
                 api: "GetDisplayConfigBufferSizes",
                 message: format!("error {}", err.0),
             });
@@ -547,7 +538,7 @@ fn query_ccd_target_names() -> Result<
             None,
         );
         if err != ERROR_SUCCESS {
-            return Err(MonitorError::Win32 {
+            return Err(DisplayError::Win32 {
                 api: "QueryDisplayConfig",
                 message: format!("error {}", err.0),
             });
@@ -585,7 +576,7 @@ fn query_ccd_target_names() -> Result<
             let friendly = utf16_to_string(&target_name.monitorFriendlyDeviceName);
             let dev_path = utf16_to_string(&target_name.monitorDevicePath);
             let pnp = extract_pnp_id(&dev_path).unwrap_or_else(|| "GENERIC".into());
-            let serial_number = read_monitor_serial(&dev_path);
+            let serial_number = read_display_serial(&dev_path);
             out.entry(gdi_name)
                 .or_default()
                 .push((pnp, friendly, serial_number));
@@ -594,7 +585,7 @@ fn query_ccd_target_names() -> Result<
     Ok(out)
 }
 
-fn read_monitor_serial(device_path: &str) -> Option<String> {
+fn read_display_serial(device_path: &str) -> Option<String> {
     let mut parts = device_path.split('#');
     parts.next()?;
     let pnp_id = parts.next()?;

@@ -48,7 +48,7 @@ options = [
 [[controls]]
 vcp = 0x86
 name = "Display Scaling (Aspect Ratio)"
-desc = "Controls monitor-side image scaling mode via DDC/CI VCP 0x86."
+desc = "Controls display-side image scaling mode via DDC/CI VCP 0x86."
 kind = "radio"
 options = [
   { id = 2, name = "Full Screen" },
@@ -58,7 +58,7 @@ options = [
 [[controls]]
 vcp = 0x14
 name = "Color Preset"
-desc = "Selects monitor color temperature or gamut preset via DDC/CI VCP 0x14."
+desc = "Selects display color temperature or gamut preset via DDC/CI VCP 0x14."
 kind = "radio"
 options = [
   { id = 15, name = "DCI-P3" },
@@ -95,7 +95,7 @@ options = [
 [[controls]]
 vcp = 0xEF
 name = "HDR"
-desc = "Selects monitor HDR mode via Lenovo VCP 0xEF."
+desc = "Selects display HDR mode via Lenovo VCP 0xEF."
 kind = "radio"
 options = [
   { id = 0, name = "Off" },
@@ -119,7 +119,7 @@ options = [
 [[controls]]
 vcp = 0xF9
 name = "Game Mode"
-desc = "Selects monitor game mode via Lenovo VCP 0xF9."
+desc = "Selects display game mode via Lenovo VCP 0xF9."
 kind = "radio"
 options = [
   { id = 0, name = "Standard" },

@@ -3,13 +3,13 @@ use std::path::PathBuf;
 
 use serde::Deserialize;
 
-use crate::error::MonitorError;
+use crate::error::DisplayError;
 use crate::types::{
-    MonitorControlBar, MonitorControlRadio, MonitorControlType, RadioControlOption,
+    DisplayControlBar, DisplayControlRadio, DisplayControlType, RadioControlOption,
     DEFAULT_VCP_WRITE_DELAY_MS,
 };
 
-const EMBEDDED_LEN67C5: &str = include_str!("../data/monitors/LEN67C5.toml");
+const EMBEDDED_LEN67C5: &str = include_str!("../data/displays/LEN67C5.toml");
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -35,10 +35,10 @@ pub struct DbControlDef {
 }
 
 impl DbControlDef {
-    pub fn to_control_type(&self, min: u32, max: u32) -> MonitorControlType {
+    pub fn to_control_type(&self, min: u32, max: u32) -> DisplayControlType {
         match self.kind {
-            DbControlKind::Bar => MonitorControlType::Bar(MonitorControlBar { min, max }),
-            DbControlKind::Radio => MonitorControlType::Radio(MonitorControlRadio {
+            DbControlKind::Bar => DisplayControlType::Bar(DisplayControlBar { min, max }),
+            DbControlKind::Radio => DisplayControlType::Radio(DisplayControlRadio {
                 radio_control_options: self
                     .options
                     .iter()
@@ -53,7 +53,7 @@ impl DbControlDef {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct MonitorProfile {
+pub struct DisplayProfile {
     pub pnp_id: String,
     pub model_name: String,
     pub manufacturer: String,
@@ -68,18 +68,18 @@ fn default_vcp_write_delay_ms() -> u64 {
 }
 
 #[derive(Debug, Clone)]
-pub struct MonitorDatabase {
-    profiles: HashMap<String, MonitorProfile>,
+pub struct DisplayDatabase {
+    profiles: HashMap<String, DisplayProfile>,
 }
 
-impl MonitorDatabase {
-    /// Loads embedded monitor profiles and overlays any user-supplied TOML files
-    /// from `%APPDATA%\CtrlAltDisplay\monitors\`.
-    pub fn load() -> Result<Self, MonitorError> {
+impl DisplayDatabase {
+    /// Loads embedded display profiles and overlays user-supplied TOML files
+    /// from the existing `%APPDATA%\CtrlAltDisplay\monitors\` profile folder.
+    pub fn load() -> Result<Self, DisplayError> {
         let mut profiles = HashMap::new();
 
-        let len_profile: MonitorProfile = toml::from_str(EMBEDDED_LEN67C5)
-            .map_err(|e| MonitorError::Database(format!("LEN67C5.toml parse error: {e}")))?;
+        let len_profile: DisplayProfile = toml::from_str(EMBEDDED_LEN67C5)
+            .map_err(|e| DisplayError::Database(format!("LEN67C5.toml parse error: {e}")))?;
         profiles.insert(len_profile.pnp_id.to_uppercase(), len_profile);
 
         if let Some(dir) = user_profiles_dir() {
@@ -89,7 +89,7 @@ impl MonitorDatabase {
                         let path = entry.path();
                         if path.extension().and_then(|s| s.to_str()) == Some("toml") {
                             if let Ok(raw) = std::fs::read_to_string(&path) {
-                                if let Ok(profile) = toml::from_str::<MonitorProfile>(&raw) {
+                                if let Ok(profile) = toml::from_str::<DisplayProfile>(&raw) {
                                     profiles.insert(profile.pnp_id.to_uppercase(), profile);
                                 }
                             }
@@ -102,20 +102,17 @@ impl MonitorDatabase {
         Ok(Self { profiles })
     }
 
-    pub fn get(&self, pnp_id: &str) -> Option<&MonitorProfile> {
+    pub fn get(&self, pnp_id: &str) -> Option<&DisplayProfile> {
         self.profiles.get(&pnp_id.to_uppercase())
     }
 }
 
 fn user_profiles_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|base| {
-        PathBuf::from(base)
-            .join("CtrlAltDisplay")
-            .join("monitors")
-    })
+    std::env::var_os("APPDATA")
+        .map(|base| PathBuf::from(base).join("CtrlAltDisplay").join("monitors"))
 }
 
-/// Default standard MCCS VCP definitions used when a monitor is not in the DB.
+/// Default standard MCCS VCP definitions used when a display is not in the DB.
 pub fn default_standard_vcps() -> Vec<DbControlDef> {
     vec![
         DbControlDef {
@@ -159,10 +156,22 @@ pub fn default_standard_vcps() -> Vec<DbControlDef> {
             desc: "Switches active video input via DDC/CI VCP 0x60.".into(),
             kind: DbControlKind::Radio,
             options: vec![
-                DbControlOption { id: 15, name: "DP1".into() },
-                DbControlOption { id: 16, name: "DP2".into() },
-                DbControlOption { id: 17, name: "HDMI1".into() },
-                DbControlOption { id: 18, name: "HDMI2".into() },
+                DbControlOption {
+                    id: 15,
+                    name: "DP1".into(),
+                },
+                DbControlOption {
+                    id: 16,
+                    name: "DP2".into(),
+                },
+                DbControlOption {
+                    id: 17,
+                    name: "HDMI1".into(),
+                },
+                DbControlOption {
+                    id: 18,
+                    name: "HDMI2".into(),
+                },
             ],
         },
     ]
@@ -174,20 +183,35 @@ mod tests {
 
     #[test]
     fn loads_embedded_len67c5_profile() {
-        let db = MonitorDatabase::load().expect("database should load");
+        let db = DisplayDatabase::load().expect("database should load");
         let profile = db.get("LEN67C5").expect("LEN67C5 profile must exist");
         assert_eq!(profile.model_name, "Lenovo R27qe");
         assert_eq!(profile.comm_method, "DDC/CI (HL)");
-        assert_eq!(profile.vcp_write_delay_ms, 100);
-        assert!(profile.controls.iter().any(|c| c.vcp == 0xE0 && c.name == "Response Time"));
-        assert!(profile.controls.iter().any(|c| c.vcp == 0xEA && c.name == "Dynamic Contrast"));
-        assert!(profile.controls.iter().any(|c| c.vcp == 0xEF && c.name == "HDR"));
+        assert_eq!(profile.vcp_write_delay_ms, 200);
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0xE0 && c.name == "Response Time"));
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0xEA && c.name == "Dynamic Contrast"));
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0xEF && c.name == "HDR"));
         assert!(profile
             .controls
             .iter()
             .any(|c| c.vcp == 0x62 && c.name == "Speaker Volume"));
-        assert!(profile.controls.iter().any(|c| c.vcp == 0x72 && c.name == "Gamma"));
-        assert!(profile.controls.iter().any(|c| c.vcp == 0x87 && c.name == "Sharpness"));
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0x72 && c.name == "Gamma"));
+        assert!(profile
+            .controls
+            .iter()
+            .any(|c| c.vcp == 0x87 && c.name == "Sharpness"));
     }
 
     #[test]
@@ -205,5 +229,5 @@ mod tests {
             assert_eq!(control.name, name);
             assert!(matches!(control.kind, DbControlKind::Bar));
         }
-    }    
+    }
 }

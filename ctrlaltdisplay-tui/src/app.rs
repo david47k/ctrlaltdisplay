@@ -1,24 +1,24 @@
 use std::collections::HashMap;
 
 use ctrlaltdisplay_core::{
-    Monitor, MonitorControl, MonitorControlType, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
+    Display, DisplayControl, DisplayControlType, CTRL_ID_RESOLUTION, CTRL_ID_RESTORE_DEFAULTS,
 };
 
 use crate::worker::WorkerEvent;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusPane {
-    MonitorList,
+    DisplayList,
     ControlList,
     ControlSetting,
 }
 
 pub struct AppState {
     pub debug: bool,
-    pub monitors: Vec<Monitor>,
-    pub selected_monitor: usize,
-    pub controls: Vec<MonitorControl>,
-    pub initial_controls: HashMap<String, Vec<MonitorControl>>,
+    pub displays: Vec<Display>,
+    pub selected_display: usize,
+    pub controls: Vec<DisplayControl>,
+    pub initial_controls: HashMap<String, Vec<DisplayControl>>,
     pub selected_control: usize,
     pub radio_cursor: usize,
     pub focus: FocusPane,
@@ -36,34 +36,34 @@ impl AppState {
     pub fn new_with_debug(debug: bool) -> Self {
         Self {
             debug,
-            monitors: Vec::new(),
-            selected_monitor: 0,
+            displays: Vec::new(),
+            selected_display: 0,
             controls: Vec::new(),
             initial_controls: HashMap::new(),
             selected_control: 0,
             radio_cursor: 0,
-            focus: FocusPane::MonitorList,
+            focus: FocusPane::DisplayList,
             busy: true,
-            status_msg: "Loading monitors...".into(),
+            status_msg: "Loading displays...".into(),
             should_quit: false,
         }
     }
 
-    pub fn current_monitor(&self) -> Option<&Monitor> {
-        self.monitors.get(self.selected_monitor)
+    pub fn current_display(&self) -> Option<&Display> {
+        self.displays.get(self.selected_display)
     }
 
-    pub fn current_control(&self) -> Option<&MonitorControl> {
+    pub fn current_control(&self) -> Option<&DisplayControl> {
         self.controls.get(self.selected_control)
     }
 
-    pub fn current_control_mut(&mut self) -> Option<&mut MonitorControl> {
+    pub fn current_control_mut(&mut self) -> Option<&mut DisplayControl> {
         self.controls.get_mut(self.selected_control)
     }
 
     pub fn sync_radio_cursor(&mut self) {
         if let Some(ctrl) = self.current_control() {
-            if let Some(MonitorControlType::Radio(radio)) = &ctrl.control {
+            if let Some(DisplayControlType::Radio(radio)) = &ctrl.control {
                 self.radio_cursor = radio
                     .radio_control_options
                     .iter()
@@ -89,17 +89,17 @@ impl AppState {
 
     pub fn cycle_focus_forward(&mut self) {
         let focus = match self.focus {
-            FocusPane::MonitorList => FocusPane::ControlList,
+            FocusPane::DisplayList => FocusPane::ControlList,
             FocusPane::ControlList => FocusPane::ControlSetting,
-            FocusPane::ControlSetting => FocusPane::MonitorList,
+            FocusPane::ControlSetting => FocusPane::DisplayList,
         };
         self.set_focus(focus);
     }
 
     pub fn cycle_focus_backward(&mut self) {
         let focus = match self.focus {
-            FocusPane::MonitorList => FocusPane::ControlSetting,
-            FocusPane::ControlList => FocusPane::MonitorList,
+            FocusPane::DisplayList => FocusPane::ControlSetting,
+            FocusPane::ControlList => FocusPane::DisplayList,
             FocusPane::ControlSetting => FocusPane::ControlList,
         };
         self.set_focus(focus);
@@ -107,7 +107,7 @@ impl AppState {
 
     pub fn move_focus_left(&mut self) {
         let focus = match self.focus {
-            FocusPane::MonitorList | FocusPane::ControlList => FocusPane::MonitorList,
+            FocusPane::DisplayList | FocusPane::ControlList => FocusPane::DisplayList,
             FocusPane::ControlSetting => FocusPane::ControlList,
         };
         self.set_focus(focus);
@@ -115,7 +115,7 @@ impl AppState {
 
     pub fn move_focus_right(&mut self) {
         let focus = match self.focus {
-            FocusPane::MonitorList => FocusPane::ControlList,
+            FocusPane::DisplayList => FocusPane::ControlList,
             FocusPane::ControlList | FocusPane::ControlSetting => FocusPane::ControlSetting,
         };
         self.set_focus(focus);
@@ -123,7 +123,7 @@ impl AppState {
 
     pub fn handle_escape(&mut self) {
         match self.focus {
-            FocusPane::MonitorList => self.should_quit = true,
+            FocusPane::DisplayList => self.should_quit = true,
             FocusPane::ControlList | FocusPane::ControlSetting => self.move_focus_left(),
         }
     }
@@ -131,8 +131,8 @@ impl AppState {
     /// Advances focus on Enter from column 1 or 2; returns `true` in column 3 to apply.
     pub fn handle_enter_focus(&mut self) -> bool {
         match self.focus {
-            FocusPane::MonitorList => {
-                if !self.monitors.is_empty() {
+            FocusPane::DisplayList => {
+                if !self.displays.is_empty() {
                     self.move_focus_right();
                 }
                 false
@@ -150,7 +150,7 @@ impl AppState {
 
     pub fn adjust_bar(&mut self, delta: i32) {
         if let Some(ctrl) = self.current_control_mut() {
-            if let Some(MonitorControlType::Bar(bar)) = &ctrl.control {
+            if let Some(DisplayControlType::Bar(bar)) = &ctrl.control {
                 let next =
                     (ctrl.val as i64 + delta as i64).clamp(bar.min as i64, bar.max as i64) as u32;
                 ctrl.set_local_val(next);
@@ -161,7 +161,7 @@ impl AppState {
     pub fn select_radio_at_cursor(&mut self) {
         let idx = self.radio_cursor;
         if let Some(ctrl) = self.current_control_mut() {
-            if let Some(MonitorControlType::Radio(radio)) = &ctrl.control {
+            if let Some(DisplayControlType::Radio(radio)) = &ctrl.control {
                 if let Some(opt) = radio.radio_control_options.get(idx) {
                     let id = opt.id;
                     ctrl.set_local_val(id);
@@ -179,7 +179,7 @@ impl AppState {
 
     pub fn move_radio_down(&mut self) {
         if let Some(ctrl) = self.current_control() {
-            if let Some(MonitorControlType::Radio(radio)) = &ctrl.control {
+            if let Some(DisplayControlType::Radio(radio)) = &ctrl.control {
                 if self.radio_cursor + 1 < radio.radio_control_options.len() {
                     self.radio_cursor += 1;
                     self.select_radio_at_cursor();
@@ -189,10 +189,10 @@ impl AppState {
     }
 
     pub fn can_revert(&self) -> bool {
-        let Some(monitor) = self.current_monitor() else {
+        let Some(display) = self.current_display() else {
             return false;
         };
-        let Some(snapshot) = self.initial_controls.get(&monitor.id) else {
+        let Some(snapshot) = self.initial_controls.get(&display.id) else {
             return false;
         };
         self.controls.iter().any(|ctrl| {
@@ -209,9 +209,9 @@ impl AppState {
         })
     }
 
-    pub fn prepare_revert(&mut self) -> Option<(Monitor, Vec<(MonitorControl, u32)>)> {
-        let monitor = self.current_monitor().cloned()?;
-        let snapshot = self.initial_controls.get(&monitor.id)?;
+    pub fn prepare_revert(&mut self) -> Option<(Display, Vec<(DisplayControl, u32)>)> {
+        let display = self.current_display().cloned()?;
+        let snapshot = self.initial_controls.get(&display.id)?;
 
         let mut hardware_reverts = Vec::new();
         let mut local_reverted = 0usize;
@@ -247,7 +247,7 @@ impl AppState {
         if !hardware_reverts.is_empty() {
             self.busy = true;
             self.status_msg = format!("Reverting {} control(s)...", hardware_reverts.len());
-            Some((monitor, hardware_reverts))
+            Some((display, hardware_reverts))
         } else if local_reverted > 0 {
             self.status_msg = format!("Reverted {local_reverted} local change(s)");
             None
@@ -257,41 +257,41 @@ impl AppState {
         }
     }
 
-    pub fn handle_worker_event(&mut self, evt: WorkerEvent) -> Option<Monitor> {
+    pub fn handle_worker_event(&mut self, evt: WorkerEvent) -> Option<Display> {
         match evt {
-            WorkerEvent::MonitorsLoaded(monitors) => {
-                let prev_monitor_id = self.current_monitor().map(|m| m.id.clone());
-                self.monitors = monitors;
-                self.selected_monitor = prev_monitor_id
+            WorkerEvent::DisplaysLoaded(displays) => {
+                let prev_display_id = self.current_display().map(|m| m.id.clone());
+                self.displays = displays;
+                self.selected_display = prev_display_id
                     .as_deref()
-                    .and_then(|id| self.monitors.iter().position(|m| m.id == id))
+                    .and_then(|id| self.displays.iter().position(|m| m.id == id))
                     .unwrap_or(0);
                 if self
-                    .monitors
-                    .get(self.selected_monitor)
+                    .displays
+                    .get(self.selected_display)
                     .map(|m| m.id.as_str())
-                    != prev_monitor_id.as_deref()
+                    != prev_display_id.as_deref()
                 {
                     self.controls.clear();
                     self.selected_control = 0;
                 }
-                if let Some(m) = self.current_monitor().cloned() {
-                    self.status_msg = format!("Loaded {} monitor(s)", self.monitors.len());
+                if let Some(m) = self.current_display().cloned() {
+                    self.status_msg = format!("Loaded {} display(s)", self.displays.len());
                     return Some(m);
                 }
                 self.controls.clear();
                 self.selected_control = 0;
                 self.busy = false;
-                self.status_msg = "No monitors detected".into();
+                self.status_msg = "No displays detected".into();
             }
             WorkerEvent::ControlsLoaded {
-                monitor_id,
+                display_id,
                 controls,
             } => {
-                if self.current_monitor().map(|m| m.id.as_str()) == Some(monitor_id.as_str()) {
+                if self.current_display().map(|m| m.id.as_str()) == Some(display_id.as_str()) {
                     let prev_control_id = self.current_control().map(|c| c.id);
                     self.initial_controls
-                        .entry(monitor_id)
+                        .entry(display_id)
                         .or_insert_with(|| controls.clone());
                     self.controls = controls;
                     self.selected_control = prev_control_id
@@ -303,10 +303,10 @@ impl AppState {
                 }
             }
             WorkerEvent::ControlRefreshed {
-                monitor_id,
+                display_id,
                 control,
             } => {
-                if self.current_monitor().map(|m| m.id.as_str()) == Some(monitor_id.as_str()) {
+                if self.current_display().map(|m| m.id.as_str()) == Some(display_id.as_str()) {
                     if let Some(slot) = self.controls.iter_mut().find(|c| c.id == control.id) {
                         *slot = control;
                     }
@@ -316,11 +316,11 @@ impl AppState {
                 }
             }
             WorkerEvent::ControlApplied {
-                monitor_id,
+                display_id,
                 control_id,
                 applied_val,
             } => {
-                if self.current_monitor().map(|m| m.id.as_str()) == Some(monitor_id.as_str()) {
+                if self.current_display().map(|m| m.id.as_str()) == Some(display_id.as_str()) {
                     if let Some(slot) = self.controls.iter_mut().find(|c| c.id == control_id) {
                         slot.val = applied_val;
                         slot.mark_applied();
@@ -331,7 +331,7 @@ impl AppState {
                         };
                     }
                     if control_id == CTRL_ID_RESOLUTION {
-                        if let Some(m) = self.current_monitor().cloned() {
+                        if let Some(m) = self.current_display().cloned() {
                             return Some(m);
                         }
                     }
@@ -339,12 +339,12 @@ impl AppState {
                 }
             }
             WorkerEvent::ControlsReverted {
-                monitor_id,
+                display_id,
                 reverted,
                 error,
                 reload_controls,
             } => {
-                if self.current_monitor().map(|m| m.id.as_str()) == Some(monitor_id.as_str()) {
+                if self.current_display().map(|m| m.id.as_str()) == Some(display_id.as_str()) {
                     for &(control_id, applied_val) in &reverted {
                         if let Some(slot) = self.controls.iter_mut().find(|c| c.id == control_id) {
                             slot.val = applied_val;
@@ -357,7 +357,7 @@ impl AppState {
                         self.status_msg = format!("Revert error: {err}");
                     } else if reload_controls {
                         self.status_msg = "Reverted controls, reloading...".into();
-                        if let Some(m) = self.current_monitor().cloned() {
+                        if let Some(m) = self.current_display().cloned() {
                             return Some(m);
                         }
                         self.busy = false;
@@ -379,7 +379,7 @@ impl AppState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ctrlaltdisplay_core::{MonitorControlBar, MonitorControlRadio, RadioControlOption};
+    use ctrlaltdisplay_core::{DisplayControlBar, DisplayControlRadio, RadioControlOption};
 
     #[test]
     fn debug_display_is_disabled_by_default_and_enabled_explicitly() {
@@ -390,14 +390,14 @@ mod tests {
     #[test]
     fn bar_modify_updates_modified_flag() {
         let mut app = AppState::new();
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Brightness".into(),
             desc: "Luminance".into(),
             id: 0x10,
             old_val: 50,
             val: 50,
             modified: false,
-            control: Some(MonitorControlType::Bar(MonitorControlBar {
+            control: Some(DisplayControlType::Bar(DisplayControlBar {
                 min: 0,
                 max: 100,
             })),
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn radio_select_and_apply_clears_modified() {
         let mut app = AppState::new();
-        app.monitors.push(Monitor {
+        app.displays.push(Display {
             id: "M1".into(),
             pnp_id: "LEN67C5".into(),
             name: "Lenovo R27qe".into(),
@@ -421,16 +421,16 @@ mod tests {
             manufacturer: "Lenovo".into(),
             serial_number: None,
             physical_index: 0,
-            hmonitor_raw: 1,
+            display_handle_raw: 1,
         });
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Input Select".into(),
             desc: "Input".into(),
             id: 0x60,
             old_val: 15,
             val: 15,
             modified: false,
-            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            control: Some(DisplayControlType::Radio(DisplayControlRadio {
                 radio_control_options: vec![
                     RadioControlOption {
                         name: "DP1".into(),
@@ -450,7 +450,7 @@ mod tests {
         assert!(app.controls[0].modified);
 
         app.handle_worker_event(WorkerEvent::ControlApplied {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             control_id: 0x60,
             applied_val: 17,
         });
@@ -461,7 +461,7 @@ mod tests {
     #[test]
     fn resolution_apply_requests_control_reload_and_preserves_selection() {
         let mut app = AppState::new();
-        app.monitors.push(Monitor {
+        app.displays.push(Display {
             id: "M1".into(),
             pnp_id: "LEN67C5".into(),
             name: "Lenovo R27qe".into(),
@@ -471,9 +471,9 @@ mod tests {
             manufacturer: "Lenovo".into(),
             serial_number: None,
             physical_index: 0,
-            hmonitor_raw: 1,
+            display_handle_raw: 1,
         });
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Information".into(),
             desc: "Info".into(),
             id: ctrlaltdisplay_core::CTRL_ID_INFORMATION,
@@ -482,7 +482,7 @@ mod tests {
             modified: false,
             control: None,
         });
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Resolution".into(),
             desc: "Res".into(),
             id: CTRL_ID_RESOLUTION,
@@ -494,7 +494,7 @@ mod tests {
         app.selected_control = 1;
 
         let reload = app.handle_worker_event(WorkerEvent::ControlApplied {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             control_id: CTRL_ID_RESOLUTION,
             applied_val: (1920 << 16) | 1080,
         });
@@ -503,15 +503,15 @@ mod tests {
 
         let reloaded_controls = app.controls.clone();
         app.handle_worker_event(WorkerEvent::ControlsLoaded {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             controls: reloaded_controls,
         });
         assert_eq!(app.selected_control, 1);
         assert!(!app.busy);
     }
 
-    fn sample_monitor() -> Monitor {
-        Monitor {
+    fn sample_display() -> Display {
+        Display {
             id: "M1".into(),
             pnp_id: "LEN67C5".into(),
             name: "Lenovo R27qe".into(),
@@ -521,18 +521,18 @@ mod tests {
             manufacturer: "Lenovo".into(),
             serial_number: None,
             physical_index: 0,
-            hmonitor_raw: 1,
+            display_handle_raw: 1,
         }
     }
 
     #[test]
     fn pending_restore_command_can_be_reverted_but_applied_command_cannot() {
         let mut app = AppState::new();
-        let monitor = sample_monitor();
+        let display = sample_display();
         let restore = ctrlaltdisplay_core::types::restore_defaults_control();
-        app.monitors.push(monitor.clone());
+        app.displays.push(display.clone());
         app.initial_controls
-            .insert(monitor.id, vec![restore.clone()]);
+            .insert(display.id, vec![restore.clone()]);
         app.controls.push(restore);
         app.controls[0].set_local_val(ctrlaltdisplay_core::VCP_RESTORE_FACTORY_GEOMETRY);
 
@@ -552,11 +552,11 @@ mod tests {
     #[test]
     fn revert_resets_local_and_applied_controls_to_initial_values() {
         let mut app = AppState::new();
-        let monitor = sample_monitor();
-        app.monitors.push(monitor.clone());
+        let display = sample_display();
+        app.displays.push(display.clone());
 
         let initial = vec![
-            MonitorControl {
+            DisplayControl {
                 name: "Information".into(),
                 desc: "Info".into(),
                 id: ctrlaltdisplay_core::CTRL_ID_INFORMATION,
@@ -565,26 +565,26 @@ mod tests {
                 modified: false,
                 control: None,
             },
-            MonitorControl {
+            DisplayControl {
                 name: "Brightness".into(),
                 desc: "Luminance".into(),
                 id: 0x10,
                 old_val: 75,
                 val: 75,
                 modified: false,
-                control: Some(MonitorControlType::Bar(MonitorControlBar {
+                control: Some(DisplayControlType::Bar(DisplayControlBar {
                     min: 0,
                     max: 100,
                 })),
             },
-            MonitorControl {
+            DisplayControl {
                 name: "Contrast".into(),
                 desc: "Contrast".into(),
                 id: 0x12,
                 old_val: 50,
                 val: 50,
                 modified: false,
-                control: Some(MonitorControlType::Bar(MonitorControlBar {
+                control: Some(DisplayControlType::Bar(DisplayControlBar {
                     min: 0,
                     max: 100,
                 })),
@@ -592,7 +592,7 @@ mod tests {
         ];
 
         app.handle_worker_event(WorkerEvent::ControlsLoaded {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             controls: initial,
         });
         assert!(!app.can_revert());
@@ -601,7 +601,7 @@ mod tests {
         app.selected_control = 1;
         app.adjust_bar(-45);
         app.handle_worker_event(WorkerEvent::ControlApplied {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             control_id: 0x10,
             applied_val: 30,
         });
@@ -620,7 +620,7 @@ mod tests {
         assert_eq!(hardware_reverts[0].1, 75);
 
         app.handle_worker_event(WorkerEvent::ControlsReverted {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             reverted: vec![(0x10, 75)],
             error: None,
             reload_controls: false,
@@ -635,20 +635,20 @@ mod tests {
     #[test]
     fn revert_preserves_initial_snapshot_across_resolution_reload_and_orders_resolution_first() {
         let mut app = AppState::new();
-        app.monitors.push(sample_monitor());
+        app.displays.push(sample_display());
 
         let res_2560 = (2560 << 16) | 1440;
         let res_1920 = (1920 << 16) | 1080;
 
         let initial = vec![
-            MonitorControl {
+            DisplayControl {
                 name: "Refresh Rate".into(),
                 desc: "Hz".into(),
                 id: ctrlaltdisplay_core::CTRL_ID_REFRESH_RATE,
                 old_val: 180,
                 val: 180,
                 modified: false,
-                control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                control: Some(DisplayControlType::Radio(DisplayControlRadio {
                     radio_control_options: vec![
                         RadioControlOption {
                             name: "60 Hz".into(),
@@ -661,14 +661,14 @@ mod tests {
                     ],
                 })),
             },
-            MonitorControl {
+            DisplayControl {
                 name: "Resolution".into(),
                 desc: "Res".into(),
                 id: CTRL_ID_RESOLUTION,
                 old_val: res_2560,
                 val: res_2560,
                 modified: false,
-                control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                control: Some(DisplayControlType::Radio(DisplayControlRadio {
                     radio_control_options: vec![
                         RadioControlOption {
                             name: "2560 x 1440".into(),
@@ -684,43 +684,43 @@ mod tests {
         ];
 
         app.handle_worker_event(WorkerEvent::ControlsLoaded {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             controls: initial,
         });
 
         // Simulate applying 1920x1080 which reloads controls with 60Hz only.
         let reload = app.handle_worker_event(WorkerEvent::ControlApplied {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             control_id: CTRL_ID_RESOLUTION,
             applied_val: res_1920,
         });
         assert!(reload.is_some());
 
         app.handle_worker_event(WorkerEvent::ControlsLoaded {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             controls: vec![
-                MonitorControl {
+                DisplayControl {
                     name: "Refresh Rate".into(),
                     desc: "Hz".into(),
                     id: ctrlaltdisplay_core::CTRL_ID_REFRESH_RATE,
                     old_val: 60,
                     val: 60,
                     modified: false,
-                    control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                    control: Some(DisplayControlType::Radio(DisplayControlRadio {
                         radio_control_options: vec![RadioControlOption {
                             name: "60 Hz".into(),
                             id: 60,
                         }],
                     })),
                 },
-                MonitorControl {
+                DisplayControl {
                     name: "Resolution".into(),
                     desc: "Res".into(),
                     id: CTRL_ID_RESOLUTION,
                     old_val: res_1920,
                     val: res_1920,
                     modified: false,
-                    control: Some(MonitorControlType::Radio(MonitorControlRadio {
+                    control: Some(DisplayControlType::Radio(DisplayControlRadio {
                         radio_control_options: vec![
                             RadioControlOption {
                                 name: "2560 x 1440".into(),
@@ -749,7 +749,7 @@ mod tests {
         assert_eq!(hardware_reverts[1].1, 180);
 
         let reload_after_revert = app.handle_worker_event(WorkerEvent::ControlsReverted {
-            monitor_id: "M1".into(),
+            display_id: "M1".into(),
             reverted: vec![
                 (CTRL_ID_RESOLUTION, res_2560),
                 (ctrlaltdisplay_core::CTRL_ID_REFRESH_RATE, 180),
@@ -764,17 +764,17 @@ mod tests {
     #[test]
     fn revert_when_nothing_changed_returns_none() {
         let mut app = AppState::new();
-        app.monitors.push(sample_monitor());
+        app.displays.push(sample_display());
         app.handle_worker_event(WorkerEvent::ControlsLoaded {
-            monitor_id: "M1".into(),
-            controls: vec![MonitorControl {
+            display_id: "M1".into(),
+            controls: vec![DisplayControl {
                 name: "Brightness".into(),
                 desc: "Luminance".into(),
                 id: 0x10,
                 old_val: 75,
                 val: 75,
                 modified: false,
-                control: Some(MonitorControlType::Bar(MonitorControlBar {
+                control: Some(DisplayControlType::Bar(DisplayControlBar {
                     min: 0,
                     max: 100,
                 })),
@@ -789,10 +789,10 @@ mod tests {
     #[test]
     fn arrow_focus_moves_between_columns_without_wrapping() {
         let mut app = AppState::new();
-        assert_eq!(app.focus, FocusPane::MonitorList);
+        assert_eq!(app.focus, FocusPane::DisplayList);
 
         app.move_focus_left();
-        assert_eq!(app.focus, FocusPane::MonitorList);
+        assert_eq!(app.focus, FocusPane::DisplayList);
 
         app.move_focus_right();
         assert_eq!(app.focus, FocusPane::ControlList);
@@ -807,20 +807,20 @@ mod tests {
         assert_eq!(app.focus, FocusPane::ControlList);
 
         app.move_focus_left();
-        assert_eq!(app.focus, FocusPane::MonitorList);
+        assert_eq!(app.focus, FocusPane::DisplayList);
     }
 
     #[test]
     fn leaving_settings_discards_unapplied_radio_change() {
         let mut app = AppState::new();
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Input Select".into(),
             desc: "Input".into(),
             id: 0x60,
             old_val: 15,
             val: 15,
             modified: false,
-            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            control: Some(DisplayControlType::Radio(DisplayControlRadio {
                 radio_control_options: vec![
                     RadioControlOption {
                         name: "DP1".into(),
@@ -849,14 +849,14 @@ mod tests {
     #[test]
     fn radio_move_up_down_selects_option_automatically() {
         let mut app = AppState::new();
-        app.controls.push(MonitorControl {
+        app.controls.push(DisplayControl {
             name: "Input Select".into(),
             desc: "Input".into(),
             id: 0x60,
             old_val: 15,
             val: 15,
             modified: false,
-            control: Some(MonitorControlType::Radio(MonitorControlRadio {
+            control: Some(DisplayControlType::Radio(DisplayControlRadio {
                 radio_control_options: vec![
                     RadioControlOption {
                         name: "DP1".into(),
@@ -901,17 +901,17 @@ mod tests {
         let mut app = AppState::new();
         // Empty lists should not advance focus on Enter.
         assert!(!app.handle_enter_focus());
-        assert_eq!(app.focus, FocusPane::MonitorList);
+        assert_eq!(app.focus, FocusPane::DisplayList);
 
-        app.monitors.push(sample_monitor());
-        app.controls.push(MonitorControl {
+        app.displays.push(sample_display());
+        app.controls.push(DisplayControl {
             name: "Brightness".into(),
             desc: "Luminance".into(),
             id: 0x10,
             old_val: 75,
             val: 75,
             modified: false,
-            control: Some(MonitorControlType::Bar(MonitorControlBar {
+            control: Some(DisplayControlType::Bar(DisplayControlBar {
                 min: 0,
                 max: 100,
             })),
@@ -935,7 +935,7 @@ mod tests {
         assert!(!app.should_quit);
 
         app.handle_escape();
-        assert_eq!(app.focus, FocusPane::MonitorList);
+        assert_eq!(app.focus, FocusPane::DisplayList);
         assert!(!app.should_quit);
 
         app.handle_escape();

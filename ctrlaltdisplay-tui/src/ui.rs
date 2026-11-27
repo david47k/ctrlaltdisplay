@@ -7,7 +7,7 @@ use ratatui::{
 };
 
 use crossterm::event::{MouseEvent, MouseEventKind};
-use ctrlaltdisplay_core::{MonitorControlType, CTRL_ID_INFORMATION, CTRL_ID_RESTORE_DEFAULTS};
+use ctrlaltdisplay_core::{DisplayControlType, CTRL_ID_INFORMATION, CTRL_ID_RESTORE_DEFAULTS};
 
 use crate::app::{AppState, FocusPane};
 
@@ -17,7 +17,7 @@ const BUILD_DATE: &str = env!("BUILD_DATE");
 pub enum MouseAction {
     None,
     Focus(FocusPane),
-    SelectMonitor(usize),
+    SelectDisplay(usize),
     SelectControl(usize),
     SelectRadio(usize),
     SetBar(u32),
@@ -25,8 +25,8 @@ pub enum MouseAction {
     Refresh,
     Revert,
     Quit,
-    ScrollMonitorUp,
-    ScrollMonitorDown,
+    ScrollDisplayUp,
+    ScrollDisplayDown,
     ScrollSettingUp,
     ScrollSettingDown,
 }
@@ -103,7 +103,7 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
 
     if matches!(mouse.kind, MouseEventKind::ScrollUp) {
         if rect_contains(cols[0], mouse.column, mouse.row) {
-            return MouseAction::ScrollMonitorUp;
+            return MouseAction::ScrollDisplayUp;
         }
         if rect_contains(cols[1], mouse.column, mouse.row) {
             let inner = Rect {
@@ -113,12 +113,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                 height: cols[1].height.saturating_sub(2),
             };
             if rect_contains(inner, mouse.column, mouse.row) {
-                if let Some(index) = list_index_at_row(
-                    app.selected_control,
-                    app.controls.len(),
-                    inner,
-                    mouse.row,
-                ) {
+                if let Some(index) =
+                    list_index_at_row(app.selected_control, app.controls.len(), inner, mouse.row)
+                {
                     return MouseAction::SelectControl(index);
                 }
             }
@@ -132,7 +129,7 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
 
     if matches!(mouse.kind, MouseEventKind::ScrollDown) {
         if rect_contains(cols[0], mouse.column, mouse.row) {
-            return MouseAction::ScrollMonitorDown;
+            return MouseAction::ScrollDisplayDown;
         }
         if rect_contains(cols[1], mouse.column, mouse.row) {
             let inner = Rect {
@@ -142,12 +139,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                 height: cols[1].height.saturating_sub(2),
             };
             if rect_contains(inner, mouse.column, mouse.row) {
-                if let Some(index) = list_index_at_row(
-                    app.selected_control,
-                    app.controls.len(),
-                    inner,
-                    mouse.row,
-                ) {
+                if let Some(index) =
+                    list_index_at_row(app.selected_control, app.controls.len(), inner, mouse.row)
+                {
                     return MouseAction::SelectControl(index);
                 }
             }
@@ -177,11 +171,11 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
             && rect_contains(inner, mouse.column, mouse.row)
         {
             let index = ((mouse.row - inner.y) / 2) as usize;
-            if index < app.monitors.len() {
-                return MouseAction::SelectMonitor(index);
+            if index < app.displays.len() {
+                return MouseAction::SelectDisplay(index);
             }
         }
-        return MouseAction::Focus(FocusPane::MonitorList);
+        return MouseAction::Focus(FocusPane::DisplayList);
     }
 
     if rect_contains(cols[1], mouse.column, mouse.row) {
@@ -194,12 +188,9 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
         if matches!(mouse.kind, MouseEventKind::Down(_))
             && rect_contains(inner, mouse.column, mouse.row)
         {
-            if let Some(index) = list_index_at_row(
-                app.selected_control,
-                app.controls.len(),
-                inner,
-                mouse.row,
-            ) {
+            if let Some(index) =
+                list_index_at_row(app.selected_control, app.controls.len(), inner, mouse.row)
+            {
                 return MouseAction::SelectControl(index);
             }
         }
@@ -230,7 +221,7 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
 
         if let Some(ctrl) = app.current_control() {
             match &ctrl.control {
-                Some(MonitorControlType::Bar(bar)) => {
+                Some(DisplayControlType::Bar(bar)) => {
                     let bar_cols = Layout::default()
                         .direction(Direction::Horizontal)
                         .constraints([Constraint::Length(7), Constraint::Min(13)])
@@ -249,7 +240,7 @@ pub fn mouse_action(area: Rect, app: &AppState, mouse: MouseEvent) -> MouseActio
                         }
                     }
                 }
-                Some(MonitorControlType::Radio(radio)) => {
+                Some(DisplayControlType::Radio(radio)) => {
                     let radio_inner = Rect {
                         x: setting_rows[1].x + 1,
                         y: setting_rows[1].y + 1,
@@ -318,7 +309,7 @@ pub fn render(frame: &mut Frame, app: &AppState) {
         ])
         .split(rows[1]);
 
-    render_monitor_list(frame, cols[0], app);
+    render_display_list(frame, cols[0], app);
     render_control_list(frame, cols[1], app);
     render_control_setting(frame, cols[2], app);
 }
@@ -378,21 +369,21 @@ fn pane_border_style(active: bool) -> Style {
     }
 }
 
-fn render_monitor_list(frame: &mut Frame, area: Rect, app: &AppState) {
-    let active = app.focus == FocusPane::MonitorList;
+fn render_display_list(frame: &mut Frame, area: Rect, app: &AppState) {
+    let active = app.focus == FocusPane::DisplayList;
     let block = Block::default()
         .borders(Borders::ALL)
         .border_style(pane_border_style(active))
-        .title("Monitors");
+        .title("Displays");
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
     let items: Vec<ListItem> = app
-        .monitors
+        .displays
         .iter()
         .enumerate()
         .map(|(i, m)| {
-            let marker = if i == app.selected_monitor {
+            let marker = if i == app.selected_display {
                 "▸ "
             } else {
                 "  "
@@ -412,8 +403,8 @@ fn render_monitor_list(frame: &mut Frame, area: Rect, app: &AppState) {
         .collect();
 
     let mut state = ListState::default();
-    if !app.monitors.is_empty() {
-        state.select(Some(app.selected_monitor));
+    if !app.displays.is_empty() {
+        state.select(Some(app.selected_display));
     }
 
     let list = List::new(items).highlight_style(Style::default().bg(Color::Blue).fg(Color::White));
@@ -442,8 +433,11 @@ fn render_control_list(frame: &mut Frame, area: Rect, app: &AppState) {
     if !app.controls.is_empty() {
         state.select(Some(app.selected_control));
     }
-    *state.offset_mut() =
-        list_offset(app.selected_control, app.controls.len(), inner.height as usize);
+    *state.offset_mut() = list_offset(
+        app.selected_control,
+        app.controls.len(),
+        inner.height as usize,
+    );
 
     let list = List::new(items).highlight_style(
         Style::default()
@@ -506,7 +500,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     // Row 2: Control Widget
     match &ctrl.control {
         None => {
-            let info_text = if let Some(m) = app.current_monitor() {
+            let info_text = if let Some(m) = app.current_display() {
                 format!(
                     "Model:  {}\nMfr:    {}\nPnP:    {}\nGDI:    {}\nSerial: {}\n",
                     m.name,
@@ -516,12 +510,12 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                     m.serial_number.as_deref().unwrap_or("Unknown"),
                 )
             } else {
-                "Read-only monitor information.".to_string()
+                "Read-only display information.".to_string()
             };
             let info = Paragraph::new(info_text).wrap(Wrap { trim: true });
             frame.render_widget(info, rows[1]);
         }
-        Some(MonitorControlType::Bar(bar)) => {
+        Some(DisplayControlType::Bar(bar)) => {
             let bar_cols = Layout::default()
                 .direction(Direction::Horizontal)
                 .constraints([Constraint::Length(7), Constraint::Min(13)])
@@ -572,7 +566,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
                 info_rows[2],
             );
         }
-        Some(MonitorControlType::Radio(radio)) => {
+        Some(DisplayControlType::Radio(radio)) => {
             let items: Vec<ListItem> = radio
                 .radio_control_options
                 .iter()
@@ -613,7 +607,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
     // Row 3: Control Description
     let desc_text = match &ctrl.control {
         None => ctrl.desc.clone(),
-        Some(MonitorControlType::Radio(radio)) => {
+        Some(DisplayControlType::Radio(radio)) => {
             let custom = if radio.radio_control_options.iter().any(|o| o.id == ctrl.val) {
                 String::new()
             } else {
@@ -626,7 +620,7 @@ fn render_control_setting(frame: &mut Frame, area: Rect, app: &AppState) {
             };
             format!("{}{}", ctrl.desc, debug_str)
         }
-        Some(MonitorControlType::Bar(_)) => {
+        Some(DisplayControlType::Bar(_)) => {
             let debug_str = if app.debug {
                 format!("\nOld Value: {}", ctrl.old_val)
             } else {
@@ -723,15 +717,15 @@ mod tests {
                 id,
             })
             .collect();
-        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+        app.controls.push(ctrlaltdisplay_core::DisplayControl {
             name: "Resolution".into(),
             desc: String::new(),
             id: ctrlaltdisplay_core::CTRL_ID_RESOLUTION,
             old_val: 11,
             val: 11,
             modified: false,
-            control: Some(MonitorControlType::Radio(
-                ctrlaltdisplay_core::MonitorControlRadio {
+            control: Some(DisplayControlType::Radio(
+                ctrlaltdisplay_core::DisplayControlRadio {
                     radio_control_options: options,
                 },
             )),
@@ -751,7 +745,7 @@ mod tests {
     #[test]
     fn mouse_move_does_not_select_control() {
         let mut app = AppState::new();
-        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+        app.controls.push(ctrlaltdisplay_core::DisplayControl {
             name: "Brightness".into(),
             desc: "Luminance".into(),
             id: 0x10,
@@ -774,7 +768,7 @@ mod tests {
     #[test]
     fn mouse_wheel_selects_control_under_pointer() {
         let mut app = AppState::new();
-        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+        app.controls.push(ctrlaltdisplay_core::DisplayControl {
             name: "Brightness".into(),
             desc: "Luminance".into(),
             id: 0x10,
@@ -783,7 +777,7 @@ mod tests {
             modified: false,
             control: None,
         });
-        app.controls.push(ctrlaltdisplay_core::MonitorControl {
+        app.controls.push(ctrlaltdisplay_core::DisplayControl {
             name: "Contrast".into(),
             desc: "Contrast level".into(),
             id: 0x12,
@@ -810,7 +804,7 @@ mod tests {
     fn mouse_click_selects_control_at_scrolled_list_row() {
         let mut app = AppState::new();
         for id in 0..25 {
-            app.controls.push(ctrlaltdisplay_core::MonitorControl {
+            app.controls.push(ctrlaltdisplay_core::DisplayControl {
                 name: format!("Control {id}"),
                 desc: String::new(),
                 id,

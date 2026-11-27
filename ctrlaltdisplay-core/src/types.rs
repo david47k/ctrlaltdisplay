@@ -19,34 +19,34 @@ pub struct RadioControlOption {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MonitorControlRadio {
+pub struct DisplayControlRadio {
     pub radio_control_options: Vec<RadioControlOption>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MonitorControlBar {
+pub struct DisplayControlBar {
     pub min: u32,
     pub max: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MonitorControlType {
-    Radio(MonitorControlRadio),
-    Bar(MonitorControlBar),
+pub enum DisplayControlType {
+    Radio(DisplayControlRadio),
+    Bar(DisplayControlBar),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MonitorControl {
+pub struct DisplayControl {
     pub name: String,
     pub desc: String,
     pub id: u32,
     pub old_val: u32,
     pub val: u32,
     pub modified: bool,
-    pub control: Option<MonitorControlType>,
+    pub control: Option<DisplayControlType>,
 }
 
-impl MonitorControl {
+impl DisplayControl {
     /// Updates `val` and sets `modified = (val != old_val)`.
     pub fn set_local_val(&mut self, new_val: u32) {
         self.val = new_val;
@@ -68,7 +68,7 @@ impl MonitorControl {
     /// Returns the display label for the current `val` if this is a Radio control.
     pub fn current_option_name(&self) -> Option<&str> {
         match &self.control {
-            Some(MonitorControlType::Radio(radio)) => radio
+            Some(DisplayControlType::Radio(radio)) => radio
                 .radio_control_options
                 .iter()
                 .find(|opt| opt.id == self.val)
@@ -78,7 +78,7 @@ impl MonitorControl {
     }
 }
 
-pub fn restore_defaults_control() -> MonitorControl {
+pub fn restore_defaults_control() -> DisplayControl {
     let options = [
         (VCP_RESTORE_FACTORY_DEFAULTS, "Restore Factory Defaults"),
         (
@@ -93,14 +93,14 @@ pub fn restore_defaults_control() -> MonitorControl {
     ];
     let default = VCP_RESTORE_FACTORY_DEFAULTS;
 
-    MonitorControl {
+    DisplayControl {
         name: "Restore Defaults".into(),
         desc: "Sends a write-only DDC/CI VCP restore command. This action cannot be undone.".into(),
         id: CTRL_ID_RESTORE_DEFAULTS,
         old_val: default,
         val: default,
         modified: false,
-        control: Some(MonitorControlType::Radio(MonitorControlRadio {
+        control: Some(DisplayControlType::Radio(DisplayControlRadio {
             radio_control_options: options
                 .iter()
                 .map(|(id, name)| RadioControlOption {
@@ -113,10 +113,10 @@ pub fn restore_defaults_control() -> MonitorControl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Monitor {
+pub struct Display {
     /// Stable unique identifier (e.g., GDI device name + PnP ID).
     pub id: String,
-    /// PnP Monitor ID extracted from EDID / DisplayConfig (e.g., "LEN67C5").
+    /// PnP Display ID extracted from EDID / DisplayConfig (e.g., "LEN67C5").
     pub pnp_id: String,
     /// Friendly display name (e.g., "Lenovo R27qe").
     pub name: String,
@@ -129,13 +129,13 @@ pub struct Monitor {
     pub vcp_write_delay_ms: u64,
     /// Manufacturer / PnP vendor code (e.g., "LEN").
     pub manufacturer: String,
-    /// Serial number read from the monitor's EDID, if available.
+    /// Serial number read from the display's EDID, if available.
     #[serde(default)]
     pub serial_number: Option<String>,
-    /// Physical monitor index on the HMONITOR (usually 0).
+    /// Physical display index on the HMONITOR (usually 0).
     pub physical_index: usize,
     /// Raw HMONITOR handle value (stored as isize for Send + Sync safety).
-    pub hmonitor_raw: isize,
+    pub display_handle_raw: isize,
 }
 
 fn default_vcp_write_delay_ms() -> u64 {
