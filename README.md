@@ -73,7 +73,7 @@ The `--gui` and `--tui` command-line options explicitly select an interface. Wit
 
 ## Custom Display Profiles
 
-Embedded profiles live in `ctrlaltdisplay-core/data/displays/` (including `LEN67C5.toml` for the Lenovo R27qe). Runtime display/monitor profile overrides remain compatible with the existing `%APPDATA%\CtrlAltDisplay\monitors\` folder; place `<PNP_ID>.toml` files there. Set `vcp_write_delay_ms` in a profile to configure the delay after each control write (default: 200 ms).
+Embedded profiles live in `ctrlaltdisplay-core/data/displays/` (including `LEN67C5.toml` for the Lenovo R27qe). Runtime display profiles can be placed in the `%APPDATA%\CtrlAltDisplay\displays\` folder (place `<PNP_ID>.toml` files there). Set `vcp_write_delay_ms` in a profile to configure the delay after each control write (default: 200 ms).
 
 ## See Also
 

@@ -74,7 +74,7 @@ pub struct DisplayDatabase {
 
 impl DisplayDatabase {
     /// Loads embedded display profiles and overlays user-supplied TOML files
-    /// from the existing `%APPDATA%\CtrlAltDisplay\monitors\` profile folder.
+    /// from the existing `%APPDATA%\CtrlAltDisplay\displays\` profile folder.
     pub fn load() -> Result<Self, DisplayError> {
         let mut profiles = HashMap::new();
 
@@ -109,7 +109,7 @@ impl DisplayDatabase {
 
 fn user_profiles_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA")
-        .map(|base| PathBuf::from(base).join("CtrlAltDisplay").join("monitors"))
+        .map(|base| PathBuf::from(base).join("CtrlAltDisplay").join("displays"))
 }
 
 /// Default standard MCCS VCP definitions used when a display is not in the DB.
