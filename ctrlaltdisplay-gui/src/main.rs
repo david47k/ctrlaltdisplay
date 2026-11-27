@@ -47,6 +47,7 @@ mod win32_app {
     const ID_APPLY: i32 = 108;
     const ID_REFRESH: i32 = 110;
     const ID_REVERT: i32 = 111;
+    const ID_QUIT: i32 = 112;
     const ID_STATUS: i32 = 114;
     const ID_MONITORS_LABEL: i32 = 115;
     const ID_CONTROLS_LABEL: i32 = 116;
@@ -97,6 +98,7 @@ mod win32_app {
         apply: HWND,
         refresh: HWND,
         revert: HWND,
+        quit: HWND,
     }
 
     struct AppState {
@@ -588,6 +590,7 @@ mod win32_app {
                     handles.apply,
                     handles.refresh,
                     handles.revert,
+                    handles.quit,
                 ] {
                     InvalidateRect(control, null(), 1);
                 }
@@ -1135,6 +1138,13 @@ mod win32_app {
             ID_REVERT,
             BS_OWNERDRAW | WS_TABSTOP,
         );
+        handles.quit = child(
+            parent,
+            "BUTTON",
+            "Quit [Q]",
+            ID_QUIT,
+            BS_OWNERDRAW | WS_TABSTOP,
+        );
         for control in [
             handles.status,
             handles.monitors_label,
@@ -1151,6 +1161,7 @@ mod win32_app {
             handles.apply,
             handles.refresh,
             handles.revert,
+            handles.quit,
         ] {
             SendMessageW(control, WM_SETFONT, state.font as WPARAM, 1);
         }
@@ -1274,6 +1285,7 @@ mod win32_app {
         let button_y = height - status_height - footer_height + 8;
         MoveWindow(c.refresh, pad, button_y, 142, 30, 1);
         MoveWindow(c.revert, pad + 152, button_y, 90, 30, 1);
+        MoveWindow(c.quit, width - pad - 100, button_y, 100, 30, 1);
         MoveWindow(c.status, 0, height - status_height, width, status_height, 1);
         RedrawWindow(
             state.hwnd,
@@ -1316,6 +1328,9 @@ mod win32_app {
             ID_APPLY if notification == BN_CLICKED as u16 => state.apply_selected(),
             ID_REFRESH if notification == BN_CLICKED as u16 => state.refresh_monitors(),
             ID_REVERT if notification == BN_CLICKED as u16 => state.revert(),
+            ID_QUIT if notification == BN_CLICKED as u16 => {
+                DestroyWindow(state.hwnd);
+            }
             _ => {}
         }
     }
@@ -1341,6 +1356,7 @@ mod win32_app {
             ),
             ID_REFRESH => ("Refresh [R]", state.busy),
             ID_REVERT => ("Revert [V]", state.busy || !state.can_revert()),
+            ID_QUIT => ("Quit [Q]", false),
             _ => return false,
         };
 
