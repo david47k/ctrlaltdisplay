@@ -3,6 +3,7 @@ name = "ctrlaltdisplay"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+default-run = "ctrlaltdisplay"
 
 [workspace]
 members = [
@@ -37,8 +38,20 @@ ctrlaltdisplay-core = { path = "ctrlaltdisplay-core" }
 ctrlaltdisplay-gui = { path = "ctrlaltdisplay-gui" }
 ctrlaltdisplay-tui = { path = "ctrlaltdisplay-tui" }
 
+[[bin]]
+name = "ctrlaltdisplay-gui"
+path = "src/bin/gui.rs"
+
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["consoleapi", "wincon"] }
+winapi = { version = "0.3", features = [
+    "consoleapi",
+    "fileapi",
+    "handleapi",
+    "processenv",
+    "winbase",
+    "wincon",
+    "winnt",
+] }
 
 [profile.release]
 # optimisations only seem to save about 15% file size so leaving them off

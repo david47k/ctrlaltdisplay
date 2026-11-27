@@ -9,9 +9,9 @@ The controls on my Lenovo monitor are hidden where you cannot see them, so you d
 ## Workspace Layout
 
 - `ctrlaltdisplay-core`: Hardware library (`get_monitor_list`, `get_monitor_controls`, `refresh_monitor_control`, `set_monitor_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
-- `ctrlaltdisplay`: The combined application executable.
-- `ctrlaltdisplay-tui`: TUI implementation library.
-- `ctrlaltdisplay-gui`: Lightweight native Win32 GUI implementation library.
+- `ctrlaltdisplay.exe`: Console-subsystem launcher; terminal launches wait for it to exit.
+- `ctrlaltdisplay-gui.exe`: GUI-subsystem launcher for clean desktop launches without a console window.
+- `ctrlaltdisplay-tui` and `ctrlaltdisplay-gui`: TUI and lightweight native Win32 GUI implementation libraries.
 
 ## Building & Running on Windows 10+
 
@@ -19,15 +19,20 @@ The controls on my Lenovo monitor are hidden where you cannot see them, so you d
 # Run unit tests (capability DB, types, TUI state machine)
 cargo test --workspace
 
-# Build and run; automatically chooses TUI in a terminal and GUI otherwise
+# Run from a terminal; automatically chooses TUI in an existing console
 cargo run --release
 
-# Force the native Windows GUI
+# Force the native Windows GUI; terminal waits until the GUI closes
 cargo run --release -- --gui
 
 # Force the TUI
 cargo run --release -- --tui
+
+# Launch the GUI directly without a console-subsystem launcher
+cargo run --release --bin ctrlaltdisplay-gui
 ```
+
+For desktop use, launch `ctrlaltdisplay-gui.exe`. The console-subsystem `ctrlaltdisplay.exe` is intended for terminal use; if launched from Explorer, it releases its startup console and opens the GUI, but a brief console flash may occur.
 
 ## Command-Line Control
 
