@@ -50,6 +50,8 @@ winapi = { version = "0.3", features = [
 ] }
 
 [profile.release]
-# optimisations only seem to save about 15% file size so leaving them off
-#strip = true
-#lto = true
+opt-level = "z"  # Optimize for size.
+codegen-units = 1
+strip = true
+lto = true
+panic = "abort"
