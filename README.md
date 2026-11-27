@@ -1,6 +1,6 @@
 # CtrlAltDisplay
 
-Windows 11 Display/Monitor control program for Lenovo R27qe. Other monitors have basic support, and can have advanced support with a custom config file. Written in Rust. Made with AI.
+Windows 10+ display/monitor control program for Lenovo R27qe. Other monitors have basic support, and can have advanced support with a custom config file. Written in Rust. Made with AI.
 
 ## Why
 
@@ -10,9 +10,9 @@ The controls on my Lenovo monitor are hidden where you cannot see them, so you d
 
 - `ctrlaltdisplay-core`: Hardware library (`get_monitor_list`, `get_monitor_controls`, `refresh_monitor_control`, `set_monitor_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
 - `ctrlaltdisplay-tui`: `ratatui` terminal UI with a 2-row, 3-column layout, 4-row control editor, and non-blocking DDC/CI worker thread.
-- `ctrlaltdisplay-gui`: Reserved stub for Phase 4 (`eframe`/`egui`).
+- `ctrlaltdisplay-gui`: Lightweight native Win32 GUI with a three-pane monitor/control layout and the Windows-configured application font.
 
-## Building & Running on Windows 11
+## Building & Running on Windows 10+
 
 ```powershell
 # Run unit tests (capability DB, types, TUI state machine)
@@ -20,9 +20,12 @@ cargo test --workspace
 
 # Build and run the TUI
 cargo run -p ctrlaltdisplay-tui --release
+
+# Build and run the native Windows GUI
+cargo run -p ctrlaltdisplay-gui --release
 ```
 
-## TUI Keybindings
+## Keybindings
 
 - `Left` / `Right` or `Tab` / `Shift+Tab`: Move between Monitor Selection, Control Selection, and Control Setting columns
 - `Up` / `Down`: Select monitor, control, or radio option, or increase/decrease bar value

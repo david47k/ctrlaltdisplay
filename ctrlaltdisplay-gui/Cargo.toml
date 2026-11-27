@@ -5,3 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ctrlaltdisplay-core = { path = "../ctrlaltdisplay-core" }
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = ["commctrl", "libloaderapi", "wingdi", "winuser"] }
