@@ -2,33 +2,18 @@
 
 Windows 10+ display control program for Lenovo R27qe. Other displays have basic support, and can have advanced support with a custom config file. Written in Rust. Made with AI.
 
+## Screenshots
+
+![GUI screenshot](screenshots/ctrlaltdisplay-gui.png)
+![TUI screenshot](screenshots/ctrlaltdisplay-tui.png)
+
 ## Why
 
 The controls on my Lenovo display are hidden where you cannot see them, so you don't know which button you are pressing. Windows has support for some features (such as resolution, refresh rate, and brightness/contrast with PowerToys) but doesn't support other settings, such as Response Time and Dynamic Contrast. Although there is a "Lenovo Accessories and Display Manager" that lets you access these settings from within Windows, it is a bloated app that has unneccessary AI and uses too many resources. So I used AI to develop this app to replace the bloated one.
 
-## Workspace Layout
+## UI Selection
 
-- `ctrlaltdisplay-core`: Hardware library (`get_display_list`, `get_display_controls`, `get_display_control`, `set_display_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
-- `ctrlaltdisplay.exe`: Console-subsystem application; launches gui or tui or runs command-line instructions depending on context.
-- `ctrlaltdisplay-tui` and `ctrlaltdisplay-gui`: TUI and lightweight native Win32 GUI implementation libraries.
-
-## Building & Running on Windows 10+
-
-```powershell
-# Run unit tests (capability DB, types, TUI state machine)
-cargo test --workspace
-
-# Run from a terminal; automatically chooses TUI in an existing console
-cargo run --release
-
-# Force the native Windows GUI; terminal waits until the GUI closes
-cargo run --release -- --gui
-
-# Force the TUI
-cargo run --release -- --tui
-```
-
-For desktop use, launch `ctrlaltdisplay.exe --gui`. When launched outside an existing terminal, it releases its startup console before opening the GUI; a brief console flash may occur.
+The `--gui` and `--tui` command-line options explicitly select an interface. Without either option, the app uses the TUI when launched from a console/terminal and the GUI otherwise.
 
 ## Command-Line Control
 
@@ -37,10 +22,10 @@ Run `ctrlaltdisplay --help` to display all command-line options.
 `--set-control` applies one control value and exits. Bar controls take a numeric value; radio controls accept either an option name or its numeric ID. Without a display selector, the first detected display is used (the same default selection as the UI).
 
 ```powershell
-ctrlaltdisplay --set-control "Brightness" "75"
+ctrlaltdisplay --set-control "Brightness (Luminance)" "75"
 ctrlaltdisplay --set-control "Refresh Rate" "60 Hz" --display-pnp LEN67C5
 ctrlaltdisplay --set-control "Resolution" "1920 x 1080" --display "\\.\DISPLAY1"
-ctrlaltdisplay --get-control "Brightness"
+ctrlaltdisplay --get-control "Brightness (Luminance)"
 ctrlaltdisplay --get-control "Response Time" --display-pnp LEN67C5
 ctrlaltdisplay --list-controls
 ```
@@ -56,11 +41,9 @@ ctrlaltdisplay --list-controls
 - Leaving the Control Setting column discards unapplied changes
 - `Restore Defaults`: Select a factory reset command in the control setting pane and apply it. These write-only display commands cannot be undone.
 - `R`: Refresh display list and controls
-- `V`: Revert all display controls to their initial loaded values, (useful if your display becomes unusable!)
+- `V`: Revert all display controls to their initial loaded values, ***(useful if your display becomes unusable!)***
 - `Esc`: Move to previous column (Columns 2–3), or exit (Column 1)
 - `Q`: Exit
-
-The `--gui` and `--tui` command-line options explicitly select an interface. Without either option, the app uses the TUI when launched from a console/terminal and the GUI otherwise.
 
 ## TUI Mouse Support
 
@@ -79,4 +62,30 @@ Embedded profiles live in `ctrlaltdisplay-core/data/displays/` (including `LEN67
 
 NirSoft [Control My Monitor](https://www.nirsoft.net/utils/control_my_monitor.html) - Alternative display control program, useful for finding VCP codes.
 
-Powertoys [Power Display](https://learn.microsoft.com/en-us/windows/powertoys/power-display) - Basic VCP settings tool (e.g. Contrast, Brightness).
+Powertoys [Power Display](https://learn.microsoft.com/en-us/windows/powertoys/power-display) - Basic display/VCP settings tool (e.g. Contrast, Brightness).
+
+## Workspace Layout
+
+- `ctrlaltdisplay-core`: Hardware library (`get_display_list`, `get_display_controls`, `get_display_control`, `set_display_control`), Win32 DDC/CI + CCD/GDI backends, and TOML PnP capability database.
+- `ctrlaltdisplay.exe`: Console-subsystem application; launches gui or tui or runs command-line instructions depending on context.
+- `ctrlaltdisplay-tui` and `ctrlaltdisplay-gui`: TUI and lightweight native Win32 GUI implementation libraries.
+
+## Building on Windows 10+
+
+```powershell
+# Run unit tests (capability DB, types, TUI state machine)
+cargo test --workspace
+
+# Run from a terminal; automatically chooses TUI in an existing console
+cargo run --release
+
+# Force the native Windows GUI; terminal waits until the GUI closes
+cargo run --release -- --gui
+
+# Force the TUI
+cargo run --release -- --tui
+```
+
+## Authors
+
+david47k and various AIs
