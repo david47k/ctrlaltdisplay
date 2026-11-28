@@ -11,6 +11,10 @@ Windows 10+ display control program for Lenovo R27qe. Other displays have basic 
 
 The controls on my Lenovo display are hidden where you cannot see them, so you don't know which button you are pressing. Windows has support for some features (such as resolution, refresh rate, and brightness/contrast with PowerToys) but doesn't support other settings, such as Response Time and Dynamic Contrast. Although there is a "Lenovo Accessories and Display Manager" that lets you access these settings from within Windows, it is a bloated app that has unneccessary AI and uses too many resources. So I used AI to develop this app to replace the bloated one.
 
+## Download
+
+Download the program [here](https://github.com/david47k/ctrlaltdisplay/releases/).
+
 ## UI Selection
 
 The `--gui` and `--tui` command-line options explicitly select an interface. Without either option, the app uses the TUI when launched from a console/terminal and the GUI otherwise.
